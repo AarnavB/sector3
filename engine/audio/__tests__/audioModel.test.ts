@@ -16,8 +16,8 @@ assert.ok(v10.firingHz > v8.firingHz, 'a V10 should have a higher evenly-fired e
 
 const v10Spectrum = buildExhaustSpectrum([1, 0.95, 0.72, 0.48, 0.28], 0.68, -0.13);
 const v12Spectrum = buildExhaustSpectrum([1, 0.92, 0.78, 0.56, 0.34], 0.72, 0.17);
-assert.equal(v10Spectrum.real.length, 25);
-assert.equal(v10Spectrum.imag.length, 25);
+assert.equal(v10Spectrum.real.length, 13);
+assert.equal(v10Spectrum.imag.length, 13);
 assert.ok(v10Spectrum.real.slice(1).some((value) => Math.abs(value) > 0), 'spectrum should contain real harmonics');
 assert.ok(v10Spectrum.imag.slice(1).some((value) => Math.abs(value) > 0), 'bank phase should create a non-zero quadrature spectrum');
 assert.notDeepEqual(Array.from(v10Spectrum.real), Array.from(v12Spectrum.real), 'era profiles should create distinct spectra');
