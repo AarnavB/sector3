@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test:physics": "tsx engine/physics/__tests__/verifyPhysics.ts"
+    "test:physics": "tsx engine/physics/__tests__/verifyPhysics.ts",
+    "test:graphics": "tsx engine/graphics/__tests__/snapshotInterpolation.test.ts"
   },
   "dependencies": {
     "next": "^16.4.6",
