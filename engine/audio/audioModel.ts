@@ -16,6 +16,7 @@ export interface EngineMixInput {
   maxRpm: number;
   throttle: number;
   previousThrottle: number;
+  cylinders: number;
 }
 
 export interface EngineMixState extends EngineFrequencyState {
@@ -62,7 +63,7 @@ export function calculateEngineFrequencies(
 export function calculateEngineMix(input: EngineMixInput): EngineMixState {
   const frequencies = calculateEngineFrequencies(
     input.rpm,
-    1,
+    input.cylinders,
     input.idleRpm,
     input.maxRpm
   );
