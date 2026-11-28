@@ -473,8 +473,25 @@ export const F1Hud: React.FC<F1HudProps> = ({
           </div>
         </div>
 
-        {/* Bottom-Right: Assists, Dirty Air / Slipstream & FFB Meter */}
-        <div className="flex flex-col gap-1.5 rounded-xl border border-white/10 bg-f1-dark/80 p-3 font-mono text-[11px] backdrop-blur-md">
+        {/* Bottom-Right: G-Force Traction Circle, Assists & FFB Meter */}
+        <div className="flex items-end gap-2.5">
+          {/* G-Force Traction Circle */}
+          <div className="hidden sm:flex flex-col items-center rounded-xl border border-white/10 bg-f1-dark/80 p-2.5 backdrop-blur-md">
+            <div className="mb-1 text-[9px] font-bold tracking-wider text-slate-400">G-FORCE</div>
+            <div className="relative h-14 w-14 rounded-full border border-white/15 bg-black/50">
+              <div className="absolute inset-x-0 top-1/2 h-px bg-white/10" />
+              <div className="absolute inset-y-0 left-1/2 w-px bg-white/10" />
+              <div
+                className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-f1-cyan shadow-[0_0_8px_#00D2BE]"
+                style={{
+                  left: `${50 - Math.max(-45, Math.min(45, (snapshot?.accelLatG ?? 0) * 9))}%`,
+                  top: `${50 - Math.max(-45, Math.min(45, (snapshot?.accelLongG ?? 0) * 9))}%`,
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5 rounded-xl border border-white/10 bg-f1-dark/80 p-3 font-mono text-[11px] backdrop-blur-md">
           <div className="flex items-center gap-2">
             <span
               className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
@@ -513,6 +530,7 @@ export const F1Hud: React.FC<F1HudProps> = ({
           </div>
           <div className="text-[10px] text-slate-400">
             W/S Gas/Brk · A/D Steer · Q/E Shift · R DRS/Aero · Space ERS
+          </div>
           </div>
         </div>
       </div>

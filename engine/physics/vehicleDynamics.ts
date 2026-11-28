@@ -812,8 +812,9 @@ export class VehicleDynamicsEngine {
     this.rollRate += rollAlpha * dt;
     this.roll = clamp(this.roll + this.rollRate * dt, -0.09, 0.09);
 
-    // Yaw dynamics
-    const yawAlpha = (totalYawTorque - this.yawRate * 320) / ch.inertiaYawKgM2;
+    // Yaw dynamics (with aerodynamic & tire yaw-rate damping)
+    const yawDamping = 480 + speedMps * 14;
+    const yawAlpha = (totalYawTorque - this.yawRate * yawDamping) / ch.inertiaYawKgM2;
     this.yawRate += yawAlpha * dt;
     this.yaw += this.yawRate * dt;
 

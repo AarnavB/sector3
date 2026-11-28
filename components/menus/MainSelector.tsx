@@ -133,9 +133,9 @@ export const MainSelector: React.FC<MainSelectorProps> = ({
           </button>
           <button
             onClick={onStartDrive}
-            className="flex items-center gap-2 rounded-xl bg-f1-red px-6 py-2.5 text-sm font-black tracking-wide text-white shadow-lg shadow-red-600/30 hover:bg-red-700"
+            className="flex items-center gap-2 rounded-xl bg-f1-red px-7 py-3 text-sm font-black tracking-wider text-white shadow-lg shadow-red-600/40 ring-1 ring-white/25 transition hover:scale-[1.02] hover:bg-red-600"
           >
-            <Play className="h-4 w-4 fill-current" /> DRIVE ON TRACK
+            <Play className="h-4 w-4 fill-current" /> START RACE
           </button>
         </div>
       </div>
@@ -312,6 +312,39 @@ export const MainSelector: React.FC<MainSelectorProps> = ({
             })}
           </div>
         </div>
+      </div>
+
+      {/* Sticky Bottom Race Launch Bar */}
+      <div className="sticky bottom-0 mx-auto mt-6 flex w-full max-w-7xl flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/15 bg-[#0b0e14]/95 px-5 py-3.5 shadow-2xl backdrop-blur-md">
+        <div className="flex flex-wrap items-center gap-4 text-xs">
+          <div>
+            <span className="text-[10px] uppercase tracking-wider text-slate-400">Selected Car</span>
+            <div className="font-bold text-white">
+              {CAR_LIST.find((c) => c.id === selectedCarId)?.name}
+            </div>
+          </div>
+          <div className="h-6 w-px bg-white/15" />
+          <div>
+            <span className="text-[10px] uppercase tracking-wider text-slate-400">Circuit</span>
+            <div className="font-bold text-f1-cyan">
+              {TRACK_LIST.find((t) => t.id === selectedTrackId)?.name}
+            </div>
+          </div>
+          <div className="h-6 w-px bg-white/15 hidden sm:block" />
+          <div className="hidden sm:block">
+            <span className="text-[10px] uppercase tracking-wider text-slate-400">Conditions</span>
+            <div className="font-semibold capitalize text-slate-200">
+              {sessionMode} · {weather} · {timeOfDay}
+            </div>
+          </div>
+        </div>
+
+        <button
+          onClick={onStartDrive}
+          className="flex items-center gap-2 rounded-xl bg-f1-red px-8 py-3 text-sm font-black tracking-wider text-white shadow-lg shadow-red-600/40 ring-1 ring-white/25 transition hover:scale-[1.02] hover:bg-red-600"
+        >
+          <Play className="h-4 w-4 fill-current" /> START RACE
+        </button>
       </div>
     </div>
   );

@@ -174,14 +174,15 @@ export class InputManager {
     const steerRight = this.keysDown.has(kb.steerRight) ? 1 : 0;
     const kbTarget = steerLeft - steerRight;
 
-    // Reduce max steering lock cleanly at high speed for keyboard playability
-    const speedSteerCap = clamp(1 - (speedKph - 70) / 360, 0.38, 1.0);
-    const kbRate = this.settings.keyboardSteerSpeed * (1.8 - 0.8 * this.settings.keyboardTapSmoothing);
+    // Speed-sensitive steering cap: F1 cars only need ~3-6 deg wheel angle at 200+ kph
+    // (full ~20 deg lock is only for slow hairpins like Monaco)
+    const speedSteerCap = clamp(1.0 - (speedKph - 45) / 260, 0.22, 1.0);
+    const kbRate = this.settings.keyboardSteerSpeed * (1.6 - 0.6 * this.settings.keyboardTapSmoothing);
     if (kbTarget !== 0) {
-      this.kbSteerState += kbTarget * kbRate * dt * 2.5;
+      this.kbSteerState += kbTarget * kbRate * dt * 2.2;
       this.kbSteerState = clamp(this.kbSteerState, -speedSteerCap, speedSteerCap);
     } else {
-      const recenterRate = 5.5 + (1 - this.settings.keyboardTapSmoothing) * 4.0;
+      const recenterRate = 7.5 + (1 - this.settings.keyboardTapSmoothing) * 4.5;
       this.kbSteerState *= Math.max(0, 1 - recenterRate * dt);
     }
 

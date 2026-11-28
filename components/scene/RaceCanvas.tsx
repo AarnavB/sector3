@@ -151,7 +151,14 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
         />
       )}
 
-      <ambientLight intensity={timeOfDay === 'night' ? 0.55 : 0.65} />
+      <ambientLight intensity={timeOfDay === 'night' ? 0.55 : 0.45} />
+      <hemisphereLight
+        args={[
+          timeOfDay === 'night' ? '#1e293b' : '#b7d4f5',
+          timeOfDay === 'night' ? '#0f172a' : '#2d3a28',
+          timeOfDay === 'night' ? 0.35 : 0.55,
+        ]}
+      />
       <directionalLight
         position={sunConfig.pos}
         intensity={sunConfig.intensity}

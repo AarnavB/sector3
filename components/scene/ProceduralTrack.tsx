@@ -26,9 +26,15 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
     [weather, graphics.renderRubberMarbles]
   );
 
-  // Build road, kerbs, runoff, walls, and dynamic racing line geometries
-  const geometries = useMemo(() => {
-    if (isSkidpad || samples.length < 10) return null;
+  // Build solid, properly-wound road, white edge lines, kerbs, runoff, embankment skirts, barriers, and racing line
+  const { geometries, minTrackY } = useMemo(() => {
+    if (isSkidpad || samples.length < 10) return { geometries: null, minTrackY: 0 };
+
+    let minY = Infinity;
+    for (const p of samples) {
+      if (p.y < minY) minY = p.y;
+    }
+    const baseTerrainY = minY - 12;
 
     const n = samples.length;
     const roadPos: number[] = [];
@@ -36,9 +42,16 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
     const roadUv: number[] = [];
     const roadIdx: number[] = [];
 
+    const edgePos: number[] = [];
+    const edgeIdx: number[] = [];
+
     const runoffPos: number[] = [];
     const runoffCol: number[] = [];
     const runoffIdx: number[] = [];
+
+    const skirtPos: number[] = [];
+    const skirtCol: number[] = [];
+    const skirtIdx: number[] = [];
 
     const kerbPos: number[] = [];
     const kerbCol: number[] = [];
@@ -52,15 +65,24 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
     const lineCol: number[] = [];
     const lineIdx: number[] = [];
 
-    const grassColor = new THREE.Color(track.theme === 'desert_night' ? '#8c7456' : '#244a24');
-    const gravelColor = new THREE.Color('#9c8e78');
-    const tarmacRunoffColor = new THREE.Color('#2d313a');
+    const isDesert = track.theme === 'desert_night';
+    const isStreet =
+      track.theme === 'street_night' ||
+      track.theme === 'street_day' ||
+      track.theme === 'harbor_monaco';
+
+    const grassColor = new THREE.Color(isDesert ? '#7a664b' : isStreet ? '#262b34' : '#244722');
+    const gravelColor = new THREE.Color('#9e907a');
+    const tarmacRunoffColor = new THREE.Color('#282c35');
+    const skirtColor = new THREE.Color(isDesert ? '#594935' : isStreet ? '#1b1f27' : '#1b361a');
 
     const getRunoffColor = (r: 'grass' | 'gravel' | 'tarmac') =>
       r === 'gravel' ? gravelColor : r === 'tarmac' ? tarmacRunoffColor : grassColor;
 
     let roadVertCount = 0;
+    let edgeVertCount = 0;
     let runoffVertCount = 0;
+    let skirtVertCount = 0;
     let kerbVertCount = 0;
     let wallVertCount = 0;
     let lineVertCount = 0;
@@ -70,82 +92,110 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       const hw = p.width * 0.5;
       const vCoord = i / 4;
 
-      // Road left & right vertices
-      roadPos.push(p.x - p.nx * hw, p.y - p.ny * hw + 0.01, p.z - p.nz * hw);
-      roadPos.push(p.x + p.nx * hw, p.y + p.ny * hw + 0.01, p.z + p.nz * hw);
+      // 1. Road asphalt ribbon (counter-clockwise winding when viewed from +Y: b, b+2, b+1)
+      roadPos.push(p.x - p.nx * hw, p.y - p.ny * hw + 0.02, p.z - p.nz * hw);
+      roadPos.push(p.x + p.nx * hw, p.y + p.ny * hw + 0.02, p.z + p.nz * hw);
       roadNorm.push(p.ux, p.uy, p.uz, p.ux, p.uy, p.uz);
       roadUv.push(0, vCoord, 1, vCoord);
 
       if (i < n) {
         const b = roadVertCount;
-        roadIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        roadIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
       }
       roadVertCount += 2;
 
-      // Runoff aprons left & right (outer width = hw + 14.5m)
+      // 2. White track-limit edge lines (0.2m wide on each edge)
+      const ew = 0.2;
+      edgePos.push(p.x - p.nx * hw, p.y - p.ny * hw + 0.032, p.z - p.nz * hw);
+      edgePos.push(p.x - p.nx * (hw - ew), p.y - p.ny * (hw - ew) + 0.032, p.z - p.nz * (hw - ew));
+      edgePos.push(p.x + p.nx * (hw - ew), p.y + p.ny * (hw - ew) + 0.032, p.z + p.nz * (hw - ew));
+      edgePos.push(p.x + p.nx * hw, p.y + p.ny * hw + 0.032, p.z + p.nz * hw);
+      if (i < n) {
+        const b = edgeVertCount;
+        edgeIdx.push(b, b + 4, b + 1, b + 1, b + 4, b + 5);
+        edgeIdx.push(b + 2, b + 6, b + 3, b + 3, b + 6, b + 7);
+      }
+      edgeVertCount += 4;
+
+      // 3. Runoff aprons left & right (solid shoulder out to barrier)
       const outerW = hw + 14.5;
       const cL = getRunoffColor(p.runoffLeft);
       const cR = getRunoffColor(p.runoffRight);
 
-      runoffPos.push(p.x - p.nx * outerW, p.y - 0.04, p.z - p.nz * outerW);
-      runoffPos.push(p.x - p.nx * hw, p.y - p.ny * hw - 0.01, p.z - p.nz * hw);
-      runoffPos.push(p.x + p.nx * hw, p.y + p.ny * hw - 0.01, p.z + p.nz * hw);
-      runoffPos.push(p.x + p.nx * outerW, p.y - 0.04, p.z + p.nz * outerW);
+      runoffPos.push(p.x - p.nx * outerW, p.y - 0.02, p.z - p.nz * outerW);
+      runoffPos.push(p.x - p.nx * hw, p.y - p.ny * hw, p.z - p.nz * hw);
+      runoffPos.push(p.x + p.nx * hw, p.y + p.ny * hw, p.z + p.nz * hw);
+      runoffPos.push(p.x + p.nx * outerW, p.y - 0.02, p.z + p.nz * outerW);
       runoffCol.push(cL.r, cL.g, cL.b, cL.r, cL.g, cL.b, cR.r, cR.g, cR.b, cR.r, cR.g, cR.b);
 
       if (i < n) {
         const b = runoffVertCount;
-        runoffIdx.push(b, b + 1, b + 4, b + 1, b + 5, b + 4);
-        runoffIdx.push(b + 2, b + 3, b + 6, b + 3, b + 7, b + 6);
+        runoffIdx.push(b, b + 4, b + 1, b + 1, b + 4, b + 5);
+        runoffIdx.push(b + 2, b + 6, b + 3, b + 3, b + 6, b + 7);
       }
       runoffVertCount += 4;
 
-      // Kerbs (red/white alternating blocks)
+      // 4. Solid terrain embankment skirts connecting outerW down to baseTerrainY
+      const skirtOut = outerW + 24;
+      skirtPos.push(p.x - p.nx * skirtOut, baseTerrainY, p.z - p.nz * skirtOut);
+      skirtPos.push(p.x - p.nx * outerW, p.y - 0.02, p.z - p.nz * outerW);
+      skirtPos.push(p.x + p.nx * outerW, p.y - 0.02, p.z + p.nz * outerW);
+      skirtPos.push(p.x + p.nx * skirtOut, baseTerrainY, p.z + p.nz * skirtOut);
+      skirtCol.push(
+        skirtColor.r, skirtColor.g, skirtColor.b,
+        cL.r, cL.g, cL.b,
+        cR.r, cR.g, cR.b,
+        skirtColor.r, skirtColor.g, skirtColor.b
+      );
+      if (i < n) {
+        const b = skirtVertCount;
+        skirtIdx.push(b, b + 4, b + 1, b + 1, b + 4, b + 5);
+        skirtIdx.push(b + 2, b + 6, b + 3, b + 3, b + 6, b + 7);
+      }
+      skirtVertCount += 4;
+
+      // 5. Raised 3D Painted Kerbs (red/white alternating)
       const isRed = i % 2 === 0;
-      const kc = isRed ? [0.88, 0.06, 0.04] : [0.95, 0.95, 0.95];
+      const kc = isRed ? [0.88, 0.07, 0.05] : [0.96, 0.96, 0.96];
       if (p.kerbLeft && i < n) {
         const pNext = samples[(i + 1) % n];
         const hwN = pNext.width * 0.5;
-        const kw = 1.25;
+        const kw = 1.35;
         const b = kerbVertCount;
-        kerbPos.push(p.x - p.nx * (hw + kw), p.y - p.ny * hw + 0.03, p.z - p.nz * (hw + kw));
-        kerbPos.push(p.x - p.nx * hw, p.y - p.ny * hw + 0.02, p.z - p.nz * hw);
-        kerbPos.push(
-          pNext.x - pNext.nx * (hwN + kw),
-          pNext.y - pNext.ny * hwN + 0.03,
-          pNext.z - pNext.nz * (hwN + kw)
-        );
-        kerbPos.push(pNext.x - pNext.nx * hwN, pNext.y - pNext.ny * hwN + 0.02, pNext.z - pNext.nz * hwN);
+        kerbPos.push(p.x - p.nx * (hw + kw), p.y - p.ny * hw + 0.045, p.z - p.nz * (hw + kw));
+        kerbPos.push(p.x - p.nx * hw, p.y - p.ny * hw + 0.025, p.z - p.nz * hw);
+        kerbPos.push(pNext.x - pNext.nx * (hwN + kw), pNext.y - pNext.ny * hwN + 0.045, pNext.z - pNext.nz * (hwN + kw));
+        kerbPos.push(pNext.x - pNext.nx * hwN, pNext.y - pNext.ny * hwN + 0.025, pNext.z - pNext.nz * hwN);
         for (let k = 0; k < 4; k++) kerbCol.push(kc[0], kc[1], kc[2]);
-        kerbIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        kerbIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
         kerbVertCount += 4;
       }
       if (p.kerbRight && i < n) {
         const pNext = samples[(i + 1) % n];
         const hwN = pNext.width * 0.5;
-        const kw = 1.25;
+        const kw = 1.35;
         const b = kerbVertCount;
-        kerbPos.push(p.x + p.nx * hw, p.y + p.ny * hw + 0.02, p.z + p.nz * hw);
-        kerbPos.push(p.x + p.nx * (hw + kw), p.y + p.ny * hw + 0.03, p.z + p.nz * (hw + kw));
-        kerbPos.push(pNext.x + pNext.nx * hwN, pNext.y + pNext.ny * hwN + 0.02, pNext.z + pNext.nz * hwN);
-        kerbPos.push(
-          pNext.x + pNext.nx * (hwN + kw),
-          pNext.y + pNext.ny * hwN + 0.03,
-          pNext.z + pNext.nz * (hwN + kw)
-        );
+        kerbPos.push(p.x + p.nx * hw, p.y + p.ny * hw + 0.025, p.z + p.nz * hw);
+        kerbPos.push(p.x + p.nx * (hw + kw), p.y + p.ny * hw + 0.045, p.z + p.nz * (hw + kw));
+        kerbPos.push(pNext.x + pNext.nx * hwN, pNext.y + pNext.ny * hwN + 0.025, pNext.z + pNext.nz * hwN);
+        kerbPos.push(pNext.x + pNext.nx * (hwN + kw), pNext.y + pNext.ny * hwN + 0.045, pNext.z + pNext.nz * (hwN + kw));
         for (let k = 0; k < 4; k++) kerbCol.push(kc[0], kc[1], kc[2]);
-        kerbIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        kerbIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
         kerbVertCount += 4;
       }
 
-      // Barriers along outer edge
+      // 6. Trackside Barriers (Armco / TECPRO)
       const wallOffset = outerW;
-      const wallH = 1.15;
-      const isTecpro = i % 6 < 2;
-      const wc = isTecpro && track.theme.includes('street') ? [0.85, 0.1, 0.1] : [0.78, 0.8, 0.84];
-      wallPos.push(p.x - p.nx * wallOffset, p.y, p.z - p.nz * wallOffset);
+      const wallH = isStreet ? 1.45 : 1.1;
+      const isRedBlock = i % 6 < 3;
+      const wc = isStreet
+        ? isRedBlock
+          ? [0.85, 0.12, 0.1]
+          : [0.9, 0.92, 0.95]
+        : [0.68, 0.72, 0.78];
+      wallPos.push(p.x - p.nx * wallOffset, p.y - 0.05, p.z - p.nz * wallOffset);
       wallPos.push(p.x - p.nx * wallOffset, p.y + wallH, p.z - p.nz * wallOffset);
-      wallPos.push(p.x + p.nx * wallOffset, p.y, p.z + p.nz * wallOffset);
+      wallPos.push(p.x + p.nx * wallOffset, p.y - 0.05, p.z + p.nz * wallOffset);
       wallPos.push(p.x + p.nx * wallOffset, p.y + wallH, p.z + p.nz * wallOffset);
       for (let k = 0; k < 4; k++) wallCol.push(wc[0], wc[1], wc[2]);
       if (i < n) {
@@ -155,31 +205,29 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       }
       wallVertCount += 4;
 
-      // Dynamic Racing Line
+      // 7. Dynamic Racing Line
       const pNext = samples[(i + 1) % n];
       const dv = pNext.targetSpeedMps - p.targetSpeedMps;
-      let lr = 0.1;
+      let lr = 0.12;
       let lg = 0.92;
-      let lb = 0.35;
+      let lb = 0.38;
       if (dv < -1.1) {
-        // Braking zone
         lr = 0.98;
-        lg = 0.12;
+        lg = 0.14;
         lb = 0.08;
       } else if (dv < -0.2 || p.targetSpeedMps < 55) {
-        // Coast / Apex modulation
         lr = 0.98;
         lg = 0.72;
-        lb = 0.05;
+        lb = 0.06;
       }
-      const lineW = 0.55;
-      const lineH = assists.racingLine === '3d' ? 0.12 : 0.04;
+      const lineW = 0.45;
+      const lineH = assists.racingLine === '3d' ? 0.09 : 0.04;
       linePos.push(p.x - p.nx * lineW, p.y + lineH, p.z - p.nz * lineW);
       linePos.push(p.x + p.nx * lineW, p.y + lineH, p.z + p.nz * lineW);
       lineCol.push(lr, lg, lb, lr, lg, lb);
       if (i < n) {
         const b = lineVertCount;
-        lineIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        lineIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
       }
       lineVertCount += 2;
     }
@@ -202,89 +250,128 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
     };
 
     return {
-      road: mkGeo(roadPos, roadIdx, undefined, roadNorm, roadUv),
-      runoff: mkGeo(runoffPos, runoffIdx, runoffCol),
-      kerbs: mkGeo(kerbPos, kerbIdx, kerbCol),
-      walls: mkGeo(wallPos, wallIdx, wallCol),
-      line: mkGeo(linePos, lineIdx, lineCol),
+      minTrackY: baseTerrainY,
+      geometries: {
+        road: mkGeo(roadPos, roadIdx, undefined, roadNorm, roadUv),
+        edges: mkGeo(edgePos, edgeIdx),
+        runoff: mkGeo(runoffPos, runoffIdx, runoffCol),
+        skirts: mkGeo(skirtPos, skirtIdx, skirtCol),
+        kerbs: mkGeo(kerbPos, kerbIdx, kerbCol),
+        walls: mkGeo(wallPos, wallIdx, wallCol),
+        line: mkGeo(linePos, lineIdx, lineCol),
+      },
     };
   }, [isSkidpad, samples, track.theme, assists.racingLine]);
 
-  // Scenery instances (grandstands, floodlights, trees/buildings)
+  // Richer Scenery: Grandstands, Floodlights, Trees (trunk + canopy), City Towers, Mountains
   const scenery = useMemo(() => {
-    if (isSkidpad || samples.length < 10) return { stands: [], lights: [], props: [] };
+    if (isSkidpad || samples.length < 10) {
+      return { stands: [], lights: [], trees: [], towers: [], mountains: [] };
+    }
 
     const stands: Array<{ pos: [number, number, number]; rotY: number }> = [];
     const lights: Array<{ pos: [number, number, number]; rotY: number }> = [];
-    const props: Array<{ pos: [number, number, number]; scale: [number, number, number]; color: string }> = [];
+    const trees: Array<{ pos: [number, number, number]; scale: number }> = [];
+    const towers: Array<{ pos: [number, number, number]; scale: [number, number, number]; color: string }> = [];
+    const mountains: Array<{ pos: [number, number, number]; radius: number; height: number }> = [];
 
-    const stepCount = graphics.preset === 'potato' ? 0 : graphics.preset === 'low' ? 35 : 14;
+    const stepCount = graphics.preset === 'potato' ? 0 : graphics.preset === 'low' ? 32 : 12;
+    const isUrban =
+      track.theme === 'street_night' ||
+      track.theme === 'street_day' ||
+      track.theme === 'harbor_monaco';
+
     if (stepCount > 0) {
       for (let i = 0; i < samples.length; i += stepCount) {
         const p = samples[i];
         const yaw = Math.atan2(p.tx, p.tz);
-        if (i < 35 || i % (stepCount * 5) === 0) {
+
+        if (i < 30 || i % (stepCount * 5) === 0) {
           const side = i % 2 === 0 ? 1 : -1;
           stands.push({
-            pos: [p.x + p.nx * side * (p.width * 0.5 + 22), p.y, p.z + p.nz * side * (p.width * 0.5 + 22)],
+            pos: [
+              p.x + p.nx * side * (p.width * 0.5 + 24),
+              p.y,
+              p.z + p.nz * side * (p.width * 0.5 + 24),
+            ],
             rotY: yaw + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5),
           });
         }
+
         if (track.floodlights && i % (stepCount * 2) === 0) {
           const side = i % 4 === 0 ? 1 : -1;
           lights.push({
-            pos: [p.x + p.nx * side * (p.width * 0.5 + 16), p.y, p.z + p.nz * side * (p.width * 0.5 + 16)],
+            pos: [
+              p.x + p.nx * side * (p.width * 0.5 + 16),
+              p.y,
+              p.z + p.nz * side * (p.width * 0.5 + 16),
+            ],
             rotY: yaw,
           });
         }
-        // Venue-specific trees or city towers
-        if (i % stepCount === 0 && graphics.preset !== 'low') {
-          const side = ((i / stepCount) % 2 === 0 ? 1 : -1) * (p.width * 0.5 + 26 + ((i * 7) % 24));
-          const isUrban =
-            track.theme === 'street_night' ||
-            track.theme === 'street_day' ||
-            track.theme === 'harbor_monaco';
+
+        if (graphics.preset !== 'low') {
+          const side =
+            ((i / stepCount) % 2 === 0 ? 1 : -1) *
+            (p.width * 0.5 + 32 + ((i * 11) % 36));
           if (isUrban) {
-            const h = 18 + ((i * 13) % 45);
-            props.push({
-              pos: [p.x + p.nx * side, p.y + h * 0.5, p.z + p.nz * side],
-              scale: [12, h, 12],
-              color: track.theme === 'street_night' ? '#1b2234' : '#646e7a',
+            const h = 24 + ((i * 17) % 58);
+            const w = 12 + ((i * 7) % 10);
+            towers.push({
+              pos: [p.x + p.nx * side, p.y + h * 0.5 - 2, p.z + p.nz * side],
+              scale: [w, h, w],
+              color: track.theme === 'street_night' ? '#161d2e' : '#5e6875',
             });
           } else if (track.theme !== 'desert_night') {
-            const h = 7 + ((i * 5) % 9);
-            props.push({
-              pos: [p.x + p.nx * side, p.y + h * 0.5, p.z + p.nz * side],
-              scale: [4.5, h, 4.5],
-              color: track.theme === 'forest_hills' ? '#1c3b1e' : '#2b5229',
+            trees.push({
+              pos: [p.x + p.nx * side, p.y, p.z + p.nz * side],
+              scale: 0.8 + ((i * 3) % 5) * 0.22,
             });
           }
         }
       }
+
+      // Distant mountain silhouettes for alpine / hills / forest tracks
+      if (
+        (track.theme === 'mountain_alpine' ||
+          track.theme === 'forest_hills' ||
+          track.theme === 'coastal_dunes') &&
+        graphics.preset !== 'low'
+      ) {
+        for (let m = 0; m < 18; m++) {
+          const ang = (m / 18) * Math.PI * 2;
+          const dist = 1450 + (m % 3) * 350;
+          mountains.push({
+            pos: [Math.cos(ang) * dist, minTrackY - 5, Math.sin(ang) * dist],
+            radius: 260 + (m % 4) * 90,
+            height: 160 + (m % 5) * 65,
+          });
+        }
+      }
     }
-    return { stands, lights, props };
-  }, [isSkidpad, samples, track.floodlights, track.theme, graphics.preset]);
+
+    return { stands, lights, trees, towers, mountains };
+  }, [isSkidpad, samples, track.floodlights, track.theme, graphics.preset, minTrackY]);
 
   const groundColor =
     track.theme === 'desert_night'
       ? '#4a3d2d'
       : track.theme === 'street_night' || track.theme === 'street_day'
-      ? '#1b1f26'
-      : '#1f361f';
+      ? '#181c24'
+      : '#1b331a';
 
   if (isSkidpad) {
     return (
       <group>
         <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[1200, 1200]} />
+          <planeGeometry args={[1400, 1400]} />
           <meshStandardMaterial
             map={asphaltTex ?? undefined}
             color="#262a31"
-            roughness={weather === 'wet' ? 0.18 : 0.78}
+            roughness={weather === 'wet' ? 0.16 : 0.78}
             metalness={weather === 'wet' ? 0.35 : 0.08}
           />
         </mesh>
-        {/* 50m and 100m Skidpad reference circles */}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
           <ringGeometry args={[49.7, 50.3, 96]} />
           <meshBasicMaterial color="#FFB800" />
@@ -303,88 +390,106 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
 
   return (
     <group>
-      {/* Base terrain plane */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.35, 0]} receiveShadow>
-        <planeGeometry args={[8000, 8000]} />
+      {/* Solid base terrain below lowest track elevation */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, minTrackY, 0]} receiveShadow>
+        <planeGeometry args={[9000, 9000]} />
         <meshLambertMaterial color={groundColor} />
       </mesh>
 
       {geometries && (
         <>
-          {/* Track asphalt surface */}
-          <mesh geometry={geometries.road} receiveShadow>
-            <meshStandardMaterial
-              map={asphaltTex ?? undefined}
-              color={weather === 'wet' ? '#1c222b' : '#2d3038'}
-              roughness={weather === 'wet' ? 0.16 : 0.82}
-              metalness={weather === 'wet' ? 0.45 : 0.06}
-            />
+          {/* Sloped terrain embankments connecting track to ground */}
+          <mesh geometry={geometries.skirts} receiveShadow>
+            <meshLambertMaterial vertexColors side={THREE.DoubleSide} />
           </mesh>
 
           {/* Runoff zones */}
           <mesh geometry={geometries.runoff} receiveShadow>
-            <meshLambertMaterial vertexColors />
+            <meshLambertMaterial vertexColors side={THREE.DoubleSide} />
+          </mesh>
+
+          {/* Track asphalt surface */}
+          <mesh geometry={geometries.road} receiveShadow>
+            <meshStandardMaterial
+              map={asphaltTex ?? undefined}
+              color={weather === 'wet' ? '#1c232d' : '#2d313a'}
+              roughness={weather === 'wet' ? 0.14 : 0.82}
+              metalness={weather === 'wet' ? 0.48 : 0.06}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+
+          {/* White track-limit lines */}
+          <mesh geometry={geometries.edges}>
+            <meshBasicMaterial color="#e5e7eb" side={THREE.DoubleSide} />
           </mesh>
 
           {/* Painted 3D Kerbs */}
           <mesh geometry={geometries.kerbs} receiveShadow>
-            <meshStandardMaterial vertexColors roughness={0.6} />
+            <meshStandardMaterial vertexColors roughness={0.55} side={THREE.DoubleSide} />
           </mesh>
 
           {/* Barriers */}
           <mesh geometry={geometries.walls} castShadow={graphics.shadowResolution >= 1024}>
-            <meshStandardMaterial vertexColors roughness={0.5} side={THREE.DoubleSide} />
+            <meshStandardMaterial vertexColors roughness={0.45} metalness={0.2} side={THREE.DoubleSide} />
           </mesh>
 
           {/* Dynamic Racing Line */}
           {assists.racingLine !== 'off' && (
             <mesh geometry={geometries.line}>
-              <meshBasicMaterial vertexColors transparent opacity={0.78} />
+              <meshBasicMaterial vertexColors transparent opacity={0.78} side={THREE.DoubleSide} />
             </mesh>
           )}
         </>
       )}
 
-      {/* Start/Finish Gantry */}
+      {/* Start/Finish Gantry, Checkered Line & Starting Grid Slots */}
       {startPt && (
         <group position={[startPt.x, startPt.y, startPt.z]} rotation={[0, startYaw, 0]}>
-          <mesh position={[-startPt.width * 0.55, 3.2, 0]} castShadow>
-            <boxGeometry args={[0.7, 6.4, 0.7]} />
-            <meshStandardMaterial color="#1a1d24" metalness={0.6} roughness={0.3} />
+          <mesh position={[-startPt.width * 0.58, 3.5, 0]} castShadow>
+            <boxGeometry args={[0.7, 7.0, 0.7]} />
+            <meshStandardMaterial color="#1a1d24" metalness={0.7} roughness={0.3} />
           </mesh>
-          <mesh position={[startPt.width * 0.55, 3.2, 0]} castShadow>
-            <boxGeometry args={[0.7, 6.4, 0.7]} />
-            <meshStandardMaterial color="#1a1d24" metalness={0.6} roughness={0.3} />
+          <mesh position={[startPt.width * 0.58, 3.5, 0]} castShadow>
+            <boxGeometry args={[0.7, 7.0, 0.7]} />
+            <meshStandardMaterial color="#1a1d24" metalness={0.7} roughness={0.3} />
           </mesh>
-          <mesh position={[0, 6.1, 0]}>
-            <boxGeometry args={[startPt.width * 1.15, 1.3, 1.2]} />
-            <meshStandardMaterial color="#E10600" roughness={0.3} metalness={0.4} />
+          <mesh position={[0, 6.4, 0]}>
+            <boxGeometry args={[startPt.width * 1.2, 1.35, 1.3]} />
+            <meshStandardMaterial color="#E10600" roughness={0.3} metalness={0.45} />
           </mesh>
-          {/* Start lights */}
           {[-2, -1, 0, 1, 2].map((idx) => (
-            <mesh key={idx} position={[idx * 0.85, 5.1, 0.65]}>
+            <mesh key={idx} position={[idx * 0.9, 5.3, 0.7]}>
               <sphereGeometry args={[0.22, 12, 12]} />
               <meshBasicMaterial color="#00E676" />
             </mesh>
           ))}
-          {/* Checkered Start Line */}
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
-            <planeGeometry args={[startPt.width, 1.4]} />
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
+            <planeGeometry args={[startPt.width - 0.5, 1.5]} />
             <meshBasicMaterial color="#f5f5f5" />
+          </mesh>
+          {/* Pit building structure */}
+          <mesh position={[startPt.width * 0.5 + 17, 4.5, -18]} castShadow>
+            <boxGeometry args={[12, 9, 85]} />
+            <meshStandardMaterial color="#1e2430" metalness={0.4} roughness={0.5} />
           </mesh>
         </group>
       )}
 
-      {/* Grandstands */}
+      {/* Multi-tier Grandstands */}
       {scenery.stands.map((s, idx) => (
         <group key={`stand-${idx}`} position={s.pos} rotation={[0, s.rotY, 0]}>
-          <mesh position={[0, 4.5, 0]} castShadow={graphics.shadowResolution >= 2048}>
-            <boxGeometry args={[36, 9, 10]} />
-            <meshStandardMaterial color="#232834" roughness={0.7} />
+          <mesh position={[0, 2.5, 0]} castShadow={graphics.shadowResolution >= 2048}>
+            <boxGeometry args={[38, 5, 11]} />
+            <meshStandardMaterial color="#252b38" roughness={0.75} />
           </mesh>
-          <mesh position={[0, 9.8, 0]}>
-            <boxGeometry args={[38, 0.8, 12]} />
-            <meshStandardMaterial color="#E10600" roughness={0.4} />
+          <mesh position={[0, 6.2, -1.5]}>
+            <boxGeometry args={[38, 4.5, 7]} />
+            <meshStandardMaterial color="#333b4d" roughness={0.65} />
+          </mesh>
+          <mesh position={[0, 10.2, -0.5]}>
+            <boxGeometry args={[40, 0.6, 13]} />
+            <meshStandardMaterial color="#E10600" roughness={0.35} metalness={0.3} />
           </mesh>
         </group>
       ))}
@@ -392,22 +497,48 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       {/* Night Floodlight Towers */}
       {scenery.lights.map((l, idx) => (
         <group key={`light-${idx}`} position={l.pos} rotation={[0, l.rotY, 0]}>
-          <mesh position={[0, 9, 0]}>
-            <cylinderGeometry args={[0.25, 0.4, 18, 6]} />
-            <meshStandardMaterial color="#555b66" metalness={0.7} />
+          <mesh position={[0, 10, 0]}>
+            <cylinderGeometry args={[0.25, 0.45, 20, 8]} />
+            <meshStandardMaterial color="#555b66" metalness={0.75} />
           </mesh>
-          <mesh position={[0, 18.2, 0]}>
-            <boxGeometry args={[4, 1.2, 1.2]} />
-            <meshBasicMaterial color="#fff6df" />
+          <mesh position={[0, 20.2, 0]}>
+            <boxGeometry args={[4.5, 1.4, 1.2]} />
+            <meshBasicMaterial color="#fff7e2" />
           </mesh>
         </group>
       ))}
 
-      {/* Venue Trees / Urban Towers */}
-      {scenery.props.map((pr, idx) => (
-        <mesh key={`prop-${idx}`} position={pr.pos}>
-          <boxGeometry args={pr.scale} />
-          <meshLambertMaterial color={pr.color} />
+      {/* Realistic Trees (Trunk + Layered Canopy) */}
+      {scenery.trees.map((tr, idx) => (
+        <group key={`tree-${idx}`} position={tr.pos} scale={[tr.scale, tr.scale, tr.scale]}>
+          <mesh position={[0, 2.2, 0]}>
+            <cylinderGeometry args={[0.3, 0.45, 4.4, 6]} />
+            <meshLambertMaterial color="#4a3525" />
+          </mesh>
+          <mesh position={[0, 6.0, 0]}>
+            <coneGeometry args={[2.6, 5.5, 7]} />
+            <meshLambertMaterial color="#1f4421" />
+          </mesh>
+          <mesh position={[0, 8.6, 0]}>
+            <coneGeometry args={[1.9, 4.2, 7]} />
+            <meshLambertMaterial color="#275629" />
+          </mesh>
+        </group>
+      ))}
+
+      {/* City Skyline Towers */}
+      {scenery.towers.map((tw, idx) => (
+        <mesh key={`tower-${idx}`} position={tw.pos}>
+          <boxGeometry args={tw.scale} />
+          <meshStandardMaterial color={tw.color} metalness={0.5} roughness={0.35} />
+        </mesh>
+      ))}
+
+      {/* Distant Mountain Ring */}
+      {scenery.mountains.map((mt, idx) => (
+        <mesh key={`mtn-${idx}`} position={[mt.pos[0], mt.pos[1] + mt.height * 0.5, mt.pos[2]]}>
+          <coneGeometry args={[mt.radius, mt.height, 7]} />
+          <meshLambertMaterial color={track.theme === 'coastal_dunes' ? '#8c7a5b' : '#26343d'} />
         </mesh>
       ))}
     </group>

@@ -192,7 +192,7 @@ export function evaluatePacejkaTire(input: TireEvalInput): TireEvalOutput {
       : 1 - 0.14 * 0.72 - 0.55 * (wearNorm - 0.72);
 
   const surfaceMult = SURFACE_FRICTION_MULTIPLIER[input.surface];
-  const rearScale = input.isRear ? 1.03 : 1.0;
+  const rearScale = input.isRear ? 1.08 : 1.0;
 
   const muPeak = Math.max(
     0.2,
@@ -205,10 +205,10 @@ export function evaluatePacejkaTire(input: TireEvalInput): TireEvalOutput {
   // Normalize slip angle into radians-like scale for Pacejka B
   const alphaNorm = Math.tan(clamp(input.slipAngleRad, -1.2, 1.2));
 
-  // Stiffness decreases when tire is cold or worn
-  const stiffnessMod = clamp(0.8 + 0.2 * thermalFactor, 0.7, 1.1) * (1 - 0.15 * wearNorm);
+  // Stiffness decreases when tire is cold or worn; rear tires have slightly higher cornering stiffness for stability
+  const stiffnessMod = clamp(0.82 + 0.18 * thermalFactor, 0.72, 1.1) * (1 - 0.15 * wearNorm);
   const B_long = c.stiffnessB * 0.95 * stiffnessMod;
-  const B_lat = c.stiffnessB * 0.9 * stiffnessMod;
+  const B_lat = c.stiffnessB * (input.isRear ? 1.02 : 0.9) * stiffnessMod;
 
   const D = muPeak * fz;
 
