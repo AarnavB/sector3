@@ -3,11 +3,12 @@
 import React, { useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { CameraMode, CarPhysicsSnapshot, TrackSpec } from '@/engine/types';
+import { CameraMode, TrackSpec } from '@/engine/types';
+import type { RenderSnapshot } from '@/engine/graphics/snapshotInterpolation';
 
 interface CameraRigProps {
   cameraMode: CameraMode;
-  snapshotRef: React.MutableRefObject<CarPhysicsSnapshot | null>;
+  snapshotRef: React.MutableRefObject<RenderSnapshot | null>;
   track: TrackSpec;
 }
 
