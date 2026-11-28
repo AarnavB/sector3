@@ -93,7 +93,7 @@ export function buildExhaustSpectrum(
   authoredHarmonics: number[],
   raspyFactor: number,
   bankPhase = 0,
-  partialCount = 24
+  partialCount = 12
 ): { real: Float32Array; imag: Float32Array } {
   const count = Math.max(8, Math.floor(partialCount));
   const real = new Float32Array(count + 1);
