@@ -28,6 +28,7 @@ const idle = calculateEngineMix({
   maxRpm: 19000,
   throttle: 0,
   previousThrottle: 0,
+  cylinders: 10,
 });
 const loaded = calculateEngineMix({
   rpm: 14000,
@@ -35,6 +36,7 @@ const loaded = calculateEngineMix({
   maxRpm: 19000,
   throttle: 1,
   previousThrottle: 0.2,
+  cylinders: 10,
 });
 assert.ok(loaded.combustionGain > idle.combustionGain, 'combustion layer should grow with engine load and RPM');
 assert.ok(loaded.intakeGain > idle.intakeGain, 'intake layer should grow with throttle');
