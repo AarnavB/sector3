@@ -8,13 +8,19 @@ import * as THREE from 'three';
 import {
   AssistSettings,
   CameraMode,
-  CarPhysicsSnapshot,
   CarSpec,
   GraphicsSettings,
   TimeOfDay,
   TrackSpec,
   WeatherCondition,
 } from '@/engine/types';
+import {
+  calculateInterpolationAlpha,
+  createRenderSnapshot,
+  interpolateRenderSnapshot,
+  type RenderSnapshot,
+  type SnapshotHistory,
+} from '@/engine/graphics/snapshotInterpolation';
 import { CameraRig } from './CameraRig';
 import { ProceduralF1Car } from './ProceduralF1Car';
 import { ProceduralTrack } from './ProceduralTrack';
@@ -27,7 +33,8 @@ interface RaceCanvasProps {
   cameraMode: CameraMode;
   graphics: GraphicsSettings;
   assists: AssistSettings;
-  snapshotRef: React.MutableRefObject<CarPhysicsSnapshot | null>;
+  renderSnapshotRef: React.MutableRefObject<RenderSnapshot | null>;
+  snapshotHistoryRef: React.MutableRefObject<SnapshotHistory>;
   onFpsSample: (fps: number, frameTimeMs: number) => void;
 }
 
@@ -52,7 +59,7 @@ const FpsSampler: React.FC<{
 };
 
 const TrafficCarsRenderer: React.FC<{
-  snapshotRef: React.MutableRefObject<CarPhysicsSnapshot | null>;
+  snapshotRef: React.MutableRefObject<RenderSnapshot | null>;
 }> = ({ snapshotRef }) => {
   const refs = useRef<Array<THREE.Group | null>>([]);
 
@@ -98,6 +105,35 @@ const TrafficCarsRenderer: React.FC<{
   );
 };
 
+const SnapshotInterpolationDriver: React.FC<{
+  historyRef: React.MutableRefObject<SnapshotHistory>;
+  renderSnapshotRef: React.MutableRefObject<RenderSnapshot | null>;
+}> = ({ historyRef, renderSnapshotRef }) => {
+  const outputRef = useRef<RenderSnapshot | null>(null);
+
+  useFrame(() => {
+    const history = historyRef.current;
+    const current = history.current;
+    if (!current) return;
+
+    if (!history.previous || renderSnapshotRef.current === null || !outputRef.current) {
+      outputRef.current = createRenderSnapshot(current);
+      renderSnapshotRef.current = outputRef.current;
+      return;
+    }
+
+    const alpha = calculateInterpolationAlpha(
+      history.previousReceivedAtMs,
+      history.currentReceivedAtMs,
+      performance.now()
+    );
+    interpolateRenderSnapshot(history.previous, current, alpha, outputRef.current);
+    renderSnapshotRef.current = outputRef.current;
+  });
+
+  return null;
+};
+
 export const RaceCanvas: React.FC<RaceCanvasProps> = ({
   carSpec,
   trackSpec,
@@ -106,7 +142,8 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
   cameraMode,
   graphics,
   assists,
-  snapshotRef,
+  renderSnapshotRef,
+  snapshotHistoryRef,
   onFpsSample,
 }) => {
   const sunConfig = useMemo(() => {
@@ -185,17 +222,22 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
         assists={assists}
       />
 
+      <SnapshotInterpolationDriver
+        historyRef={snapshotHistoryRef}
+        renderSnapshotRef={renderSnapshotRef}
+      />
+
       <ProceduralF1Car
         carSpec={carSpec}
-        snapshotRef={snapshotRef}
+        snapshotRef={renderSnapshotRef}
         graphics={graphics}
         weather={weather}
         isCockpitView={cameraMode === 'cockpit'}
       />
 
-      <TrafficCarsRenderer snapshotRef={snapshotRef} />
+      <TrafficCarsRenderer snapshotRef={renderSnapshotRef} />
 
-      <CameraRig cameraMode={cameraMode} snapshotRef={snapshotRef} track={trackSpec} />
+      <CameraRig cameraMode={cameraMode} snapshotRef={renderSnapshotRef} track={trackSpec} />
       <FpsSampler onFpsSample={onFpsSample} />
 
       {graphics.postProcessing && (
