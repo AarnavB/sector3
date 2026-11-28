@@ -5,6 +5,12 @@ import { CAR_SPECS } from '@/data/cars';
 import { TRACK_SPECS } from '@/data/tracks';
 import { SoundEngine } from '@/engine/audio/SoundEngine';
 import { GRAPHICS_PRESETS } from '@/engine/graphics/presets';
+import {
+  createRenderSnapshot,
+  createSnapshotHistory,
+  type SnapshotHistory,
+  type RenderSnapshot,
+} from '@/engine/graphics/snapshotInterpolation';
 import { DEFAULT_INPUT_SETTINGS, InputManager } from '@/engine/input/InputManager';
 import type { WorkerInboundMessage } from '@/engine/physics/physics.worker';
 import {
@@ -59,7 +65,11 @@ export const SimulatorApp: React.FC = () => {
   const [fps, setFps] = useState<number>(60);
   const [frameTimeMs, setFrameTimeMs] = useState<number>(16.7);
 
+  // Authoritative simulation snapshot remains the source for HUD, audio and FFB.
   const snapshotRef = useRef<CarPhysicsSnapshot | null>(null);
+  // Rendering consumes a separate, delayed interpolation timeline.
+  const snapshotHistoryRef = useRef<SnapshotHistory>(createSnapshotHistory());
+  const renderSnapshotRef = useRef<RenderSnapshot | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const soundRef = useRef<SoundEngine | null>(null);
   const inputRef = useRef<InputManager | null>(null);
@@ -69,6 +79,11 @@ export const SimulatorApp: React.FC = () => {
 
   const postToWorker = useCallback((msg: WorkerInboundMessage) => {
     workerRef.current?.postMessage(msg);
+  }, []);
+
+  const clearRenderSnapshotHistory = useCallback(() => {
+    snapshotHistoryRef.current = createSnapshotHistory();
+    renderSnapshotRef.current = null;
   }, []);
 
   // Initialize 240Hz Physics Web Worker, Audio, and Input Manager
@@ -89,8 +104,25 @@ export const SimulatorApp: React.FC = () => {
     let lastHudUpdate = 0;
     worker.onmessage = (evt: MessageEvent<{ type: string; snapshot?: CarPhysicsSnapshot; lap?: LapRecord }>) => {
       if (evt.data.type === 'snapshot' && evt.data.snapshot) {
-        snapshotRef.current = evt.data.snapshot;
+        const snapshot = evt.data.snapshot;
         const now = performance.now();
+        const history = snapshotHistoryRef.current;
+
+        // Reset interpolation across a simulation-time rewind (e.g. a full reset).
+        if (!history.current || snapshot.simTime < history.current.simTime) {
+          history.previous = snapshot;
+          history.current = snapshot;
+          history.previousReceivedAtMs = now - 1000 / 120;
+          history.currentReceivedAtMs = now;
+          renderSnapshotRef.current = createRenderSnapshot(snapshot);
+        } else if (snapshot !== history.current) {
+          history.previous = history.current;
+          history.previousReceivedAtMs = history.currentReceivedAtMs;
+          history.current = snapshot;
+          history.currentReceivedAtMs = now;
+        }
+
+        snapshotRef.current = snapshot;
         if (now - lastHudUpdate >= 33) {
           lastHudUpdate = now;
           setHudSnapshot(evt.data.snapshot);
@@ -131,9 +163,10 @@ export const SimulatorApp: React.FC = () => {
       setCameraMode((prev) => CAMERA_ORDER[(CAMERA_ORDER.indexOf(prev) + 1) % CAMERA_ORDER.length]);
     };
     inputRef.current.onResetCar = () => {
+      clearRenderSnapshotHistory();
       postToWorker({ type: 'reset', startSpeedMps: 0 });
     };
-  }, [postToWorker]);
+  }, [postToWorker, clearRenderSnapshotHistory]);
 
   // Input polling & Audio/FFB rAF loop
   useEffect(() => {
@@ -178,6 +211,7 @@ export const SimulatorApp: React.FC = () => {
   }, [inMenu, modal, postToWorker]);
 
   const handleSelectCar = (id: CarEraId) => {
+    clearRenderSnapshotHistory();
     setSelectedCarId(id);
     const nextSpec = CAR_SPECS[id];
     const nextSetup = {
@@ -190,6 +224,7 @@ export const SimulatorApp: React.FC = () => {
   };
 
   const handleSelectTrack = (id: string) => {
+    clearRenderSnapshotHistory();
     setSelectedTrackId(id);
     const tr = TRACK_SPECS[id];
     if (tr) {
@@ -202,6 +237,7 @@ export const SimulatorApp: React.FC = () => {
   };
 
   const handleSetSessionMode = (mode: SessionMode) => {
+    clearRenderSnapshotHistory();
     setSessionMode(mode);
     if (mode === 'skidpad') {
       setSelectedTrackId('skidpad');
@@ -261,7 +297,8 @@ export const SimulatorApp: React.FC = () => {
         cameraMode={cameraMode}
         graphics={graphics}
         assists={assists}
-        snapshotRef={snapshotRef}
+        renderSnapshotRef={renderSnapshotRef}
+        snapshotHistoryRef={snapshotHistoryRef}
         onFpsSample={(f, ms) => {
           setFps(f);
           setFrameTimeMs(ms);
@@ -285,7 +322,10 @@ export const SimulatorApp: React.FC = () => {
           onCycleCamera={() =>
             setCameraMode((prev) => CAMERA_ORDER[(CAMERA_ORDER.indexOf(prev) + 1) % CAMERA_ORDER.length])
           }
-          onResetCar={() => postToWorker({ type: 'reset', startSpeedMps: 0 })}
+          onResetCar={() => {
+            clearRenderSnapshotHistory();
+            postToWorker({ type: 'reset', startSpeedMps: 0 });
+          }}
           onOpenGarage={() => setModal('garage')}
           onOpenGraphics={() => setModal('graphics')}
           onOpenControls={() => setModal('controls')}
