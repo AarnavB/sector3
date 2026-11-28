@@ -1,0 +1,453 @@
+export type CarEraId =
+  | '2026_spec'
+  | '2024_ground_effect'
+  | '2012_v8'
+  | '2004_v10'
+  | '1993_v12'
+  | '1988_turbo';
+
+export type TireCompoundId = 'soft' | 'medium' | 'hard' | 'inter' | 'wet';
+
+export type WeatherCondition = 'dry' | 'damp' | 'wet';
+
+export type TimeOfDay = 'dawn' | 'noon' | 'sunset' | 'night';
+
+export type SessionMode = 'hotlap' | 'traffic' | 'skidpad';
+
+export type CameraMode = 'cockpit' | 'tcam' | 'nose' | 'chase' | 'trackside';
+
+export type SurfaceType = 'asphalt' | 'kerb' | 'grass' | 'gravel' | 'pit';
+
+export type DifferentialType = 'open' | 'viscous' | 'locked';
+
+export type GraphicsPresetId = 'ultra' | 'high' | 'medium' | 'low' | 'potato';
+
+export type ReflectionQuality = 'off' | 'static' | 'dynamic';
+
+export type AntialiasingMode = 'msaa' | 'fxaa' | 'off';
+
+export type TractionControlMode = 'off' | 'medium' | 'full';
+
+export type InputDeviceType = 'keyboard' | 'mouse' | 'gamepad' | 'wheel';
+
+export interface GraphicsSettings {
+  preset: GraphicsPresetId;
+  resolutionScale: number; // 0.5 to 1.5
+  shadowResolution: 0 | 512 | 1024 | 2048 | 4096;
+  shadowDistance: number;
+  reflectionQuality: ReflectionQuality;
+  particleDensity: number; // 0 to 1
+  tracksideLodDistance: number; // meters
+  postProcessing: boolean;
+  bloom: boolean;
+  motionBlur: boolean;
+  antialiasing: AntialiasingMode;
+  fpsLimit: 0 | 30 | 60 | 120 | 144;
+  showFpsOverlay: boolean;
+  showHalo: boolean;
+  renderRubberMarbles: boolean;
+  heatShimmer: boolean;
+}
+
+export interface AssistSettings {
+  tractionControl: TractionControlMode;
+  abs: boolean;
+  racingLine: 'off' | '2d' | '3d';
+  autoShift: boolean;
+  pitLimiter: boolean;
+  steeringAssist: number; // 0 to 1
+}
+
+export interface KeyBindings {
+  throttle: string;
+  brake: string;
+  steerLeft: string;
+  steerRight: string;
+  shiftUp: string;
+  shiftDown: string;
+  drsOrActiveAero: string;
+  ersBoost: string;
+  pitLimiter: string;
+  cameraCycle: string;
+  resetCar: string;
+}
+
+export interface WheelPedalCalibration {
+  steeringLockDeg: number; // e.g., 360 for F1
+  steeringDeadzone: number; // 0..0.15
+  steeringLinearity: number; // 0.5..2.0 (gamma)
+  throttleDeadzone: number;
+  throttleGamma: number;
+  brakeDeadzone: number;
+  brakeGamma: number;
+  clutchDeadzone: number;
+  ffbGain: number; // 0..1.5
+  ffbMinForce: number; // 0..0.2
+  invertSteerAxis: boolean;
+  invertThrottleAxis: boolean;
+  invertBrakeAxis: boolean;
+  steerAxisIndex: number;
+  throttleAxisIndex: number;
+  brakeAxisIndex: number;
+  clutchAxisIndex: number;
+}
+
+export interface InputSettings {
+  device: InputDeviceType;
+  keyboardSteerSpeed: number; // 1.0 - 4.0
+  keyboardTapSmoothing: number; // 0 - 1
+  mouseSensitivity: number; // 0.3 - 2.5
+  gamepadRumble: boolean;
+  keyBindings: KeyBindings;
+  calibration: WheelPedalCalibration;
+}
+
+export interface CarSetup {
+  frontWingAngle: number; // degrees / clicks (0..40)
+  rearWingAngle: number; // degrees / clicks (0..45)
+  frontRideHeightMm: number; // mm
+  rearRideHeightMm: number; // mm
+  frontSpringRate: number; // N/mm
+  rearSpringRate: number; // N/mm
+  frontBumpDamping: number; // 0.3..2.0 multiplier
+  frontReboundDamping: number;
+  rearBumpDamping: number;
+  rearReboundDamping: number;
+  frontAntiRollBar: number; // N/mm equivalent
+  rearAntiRollBar: number;
+  frontCamberDeg: number; // negative e.g. -3.5
+  rearCamberDeg: number; // negative e.g. -1.8
+  frontToeDeg: number; // negative = toe out
+  rearToeDeg: number; // positive = toe in
+  diffType: DifferentialType;
+  diffOnThrottle: number; // 10..100 %
+  diffOffThrottle: number; // 10..100 %
+  diffPreloadNm: number; // 0..200 Nm
+  brakeBiasFront: number; // 50..68 %
+  brakePressurePct: number; // 70..100 %
+  tireCompound: TireCompoundId;
+  frontTirePressurePsi: number; // 19..26 psi
+  rearTirePressurePsi: number; // 17..24 psi
+}
+
+export interface PowertrainSpec {
+  typeName: string;
+  cylinders: 6 | 8 | 10 | 12;
+  displacementLiters: number;
+  firingOrder: number[];
+  idleRpm: number;
+  maxRpm: number;
+  shiftRpm: number;
+  peakIcePowerKw: number;
+  torqueCurve: Array<[number, number]>; // [rpm, Nm]
+  engineBrakingTorqueNm: number;
+  turbo: {
+    enabled: boolean;
+    maxBoostBar: number;
+    spoolRate: number; // 1/s (slower = more lag)
+    lagFactor: number; // 0..1
+    blowOffWhine: number; // 0..1
+  };
+  hybrid: {
+    mode: 'none' | 'kers' | 'mgu_kh' | 'split_50_50';
+    electricPowerKw: number;
+    batteryCapacityMj: number;
+    maxDeployPerLapMj: number;
+    harvestBrakingEfficiency: number;
+    manualOverrideBoostKw: number; // 2026 override mode
+  };
+  gearbox: {
+    speeds: 6 | 7 | 8;
+    seamless: boolean;
+    shiftTimeMs: number;
+    ratios: number[]; // length = speeds
+    finalDrive: number;
+  };
+}
+
+export interface AeroSpec {
+  baseDragAreaCdA: number; // m^2 at zero wing
+  baseLiftCoeffClA: number; // m^2 negative = downforce
+  frontWingClPerDeg: number;
+  rearWingClPerDeg: number;
+  wingCdPerDeg: number;
+  groundEffect: {
+    enabled: boolean;
+    peakClA: number;
+    optimalRideHeightMm: number;
+    stallRideHeightMm: number;
+    sensitivitySlope: number;
+    porpoisingTendency: number; // 0..1
+  };
+  blownDiffuserFactor: number; // 0..1 (2010-2013 off/on-throttle floor seal)
+  activeAeroMode: 'none' | 'drs' | 'xz_active';
+  drsDragReduction: number; // fraction e.g. 0.24
+  drsRearDownforceReduction: number; // fraction e.g. 0.35
+  xModeDragReduction: number; // 2026 active front+rear X-mode
+  xModeDownforceReduction: number;
+  aeroBalanceBaseFrontPct: number; // e.g. 44%
+  dirtyAirSensitivity: number; // 0..1
+}
+
+export interface ChassisSpec {
+  massKg: number; // including driver
+  wheelbaseM: number;
+  frontTrackM: number;
+  rearTrackM: number;
+  cgHeightM: number;
+  weightDistFrontPct: number;
+  inertiaYawKgM2: number;
+  inertiaPitchKgM2: number;
+  inertiaRollKgM2: number;
+  steeringMaxWheelAngleDeg: number;
+  ackermannFactor: number; // 0..1
+  casterDeg: number;
+  trailM: number;
+  tireRadiusFrontM: number;
+  tireRadiusRearM: number;
+  tireWidthFrontM: number;
+  tireWidthRearM: number;
+  hasHalo: boolean;
+  groovedTires: boolean;
+}
+
+export interface CarVisualSpec {
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  liveryName: string;
+  noseStyle: 'high' | 'low' | 'stepped' | 'sloped' | 'compact2026';
+  rearWingStyle: 'wide_low' | 'tall_narrow' | 'curved_modern' | 'active_2026';
+  sidepodStyle: 'slim_downwash' | 'undercut' | 'boxy_classic' | 'coke_bottle';
+  wheelCovers: boolean;
+  steeringWheelStyle: 'modern_oled' | 'v8_led' | 'v10_lcd' | 'classic_round';
+}
+
+export interface CarSpec {
+  id: CarEraId;
+  name: string;
+  eraLabel: string;
+  year: number;
+  summary: string;
+  chassis: ChassisSpec;
+  aero: AeroSpec;
+  powertrain: PowertrainSpec;
+  defaultSetup: CarSetup;
+  visual: CarVisualSpec;
+  audio: {
+    fundamentalHarmonics: number[];
+    exhaustResonanceHz: number;
+    exhaustQ: number;
+    raspyFactor: number;
+    whinePitchHz: number;
+    whineGain: number;
+  };
+}
+
+export type TrackVenueTheme =
+  | 'desert_night'
+  | 'street_night'
+  | 'street_day'
+  | 'park_city'
+  | 'forest_hills'
+  | 'coastal_dunes'
+  | 'mountain_alpine'
+  | 'stadium_flat'
+  | 'harbor_monaco'
+  | 'proving_ground';
+
+export interface TrackNode {
+  x: number;
+  y: number; // elevation
+  z: number;
+  width: number;
+  bankingDeg: number;
+  camberDeg?: number;
+  kerbLeft: boolean;
+  kerbRight: boolean;
+  runoffLeft: 'grass' | 'gravel' | 'tarmac';
+  runoffRight: 'grass' | 'gravel' | 'tarmac';
+  speedHintKph?: number;
+}
+
+export interface DrsZoneDef {
+  id: string;
+  detectionStartFrac: number; // 0..1
+  zoneStartFrac: number;
+  zoneEndFrac: number;
+}
+
+export interface TrackSpec {
+  id: string;
+  name: string;
+  country: string;
+  city: string;
+  category: 'modern' | 'classic' | 'test';
+  calendarRound?: number;
+  lengthMeters: number;
+  lapsDefault: number;
+  defaultTimeOfDay: TimeOfDay;
+  floodlights: boolean;
+  theme: TrackVenueTheme;
+  sectorSplits: [number, number]; // fractions e.g. [0.33, 0.67]
+  drsZones: DrsZoneDef[];
+  pitLaneEntryFrac: number;
+  pitLaneExitFrac: number;
+  pitSpeedLimitKph: number;
+  lapRecordDisplay: string;
+  nodes: TrackNode[];
+  sampledPoints?: TrackSamplePoint[];
+}
+
+export interface TrackSamplePoint {
+  s: number; // arc length meters
+  frac: number; // 0..1
+  x: number;
+  y: number;
+  z: number;
+  tx: number; // unit tangent
+  ty: number;
+  tz: number;
+  nx: number; // unit right vector (lateral)
+  ny: number;
+  nz: number;
+  ux: number; // unit surface up
+  uy: number;
+  uz: number;
+  width: number;
+  bankingRad: number;
+  curvature: number;
+  kerbLeft: boolean;
+  kerbRight: boolean;
+  runoffLeft: 'grass' | 'gravel' | 'tarmac';
+  runoffRight: 'grass' | 'gravel' | 'tarmac';
+  targetSpeedMps: number;
+}
+
+export interface TireTelemetry {
+  slipRatio: number;
+  slipAngleDeg: number;
+  loadN: number;
+  surfaceTempC: number;
+  coreTempC: number;
+  pressurePsi: number;
+  wearPct: number; // 0 = fresh, 100 = worn out
+  surface: SurfaceType;
+  rideHeightMm: number;
+  suspensionCompressionM: number;
+  wheelAngularVelRadS: number;
+  lockup: number; // 0..1
+  spin: number; // 0..1
+}
+
+export interface CarPhysicsSnapshot {
+  timestamp: number;
+  simTime: number;
+  // World transform
+  pos: [number, number, number];
+  quat: [number, number, number, number]; // x, y, z, w
+  vel: [number, number, number];
+  angVel: [number, number, number];
+  // Local dynamics
+  speedMps: number;
+  speedKph: number;
+  accelLongG: number;
+  accelLatG: number;
+  accelVertG: number;
+  yawRateRadS: number;
+  pitchRad: number;
+  rollRad: number;
+  steerWheelAngleRad: number;
+  frontWheelSteerRad: number;
+  // Powertrain
+  rpm: number;
+  gear: number; // -1 = R, 0 = N, 1..8
+  throttleApplied: number;
+  brakeApplied: number;
+  clutchApplied: number;
+  turboBoostBar: number;
+  ersBatteryPct: number;
+  ersDeploying: boolean;
+  manualOverrideActive: boolean;
+  drsActive: boolean;
+  drsAvailable: boolean;
+  activeAeroXMode: boolean;
+  pitLimiterActive: boolean;
+  tcActive: boolean;
+  absActive: boolean;
+  // Aero
+  downforceN: number;
+  dragN: number;
+  aeroBalanceFrontPct: number;
+  floorBottoming: boolean;
+  porpoisingIntensity: number;
+  dirtyAirFactor: number; // 0 = clean, 1 = heavy wake
+  slipstreamGainN: number;
+  // 4 corners: FL, FR, RL, RR
+  tires: [TireTelemetry, TireTelemetry, TireTelemetry, TireTelemetry];
+  wheelRotationsRad: [number, number, number, number];
+  // Track / Timing
+  trackProgressFrac: number;
+  distanceAlongTrackM: number;
+  lateralOffsetM: number;
+  currentLap: number;
+  currentLapTimeS: number;
+  lastLapTimeS: number | null;
+  bestLapTimeS: number | null;
+  deltaToBestS: number;
+  currentSector: 1 | 2 | 3;
+  sectorTimesS: [number | null, number | null, number | null];
+  bestSectorTimesS: [number | null, number | null, number | null];
+  offTrack: boolean;
+  inPitLane: boolean;
+  lapValid: boolean;
+  // FFB & Audio signals
+  ffbTorqueNormalized: number; // -1..1
+  kerbRumbleIntensity: number; // 0..1
+  tireScrubIntensity: number; // 0..1
+  bottomingIntensity: number; // 0..1
+  shiftClunkTrigger: number; // incrementing counter
+  // Traffic AI cars (for slipstream / dirty air)
+  trafficCars: Array<{
+    id: number;
+    pos: [number, number, number];
+    quat: [number, number, number, number];
+    speedKph: number;
+    progressFrac: number;
+    color: string;
+  }>;
+}
+
+export interface TelemetrySample {
+  t: number;
+  distM: number;
+  speedKph: number;
+  throttle: number;
+  brake: number;
+  steer: number;
+  gear: number;
+  rpm: number;
+  latG: number;
+  longG: number;
+}
+
+export interface LapRecord {
+  lapNumber: number;
+  lapTimeS: number;
+  sectors: [number, number, number];
+  valid: boolean;
+  compound: TireCompoundId;
+  samples: TelemetrySample[];
+}
+
+export interface ControlInputs {
+  throttle: number; // 0..1
+  brake: number; // 0..1
+  steer: number; // -1 (right) to +1 (left) or standard convention; we'll document clearly
+  clutch: number; // 0..1
+  shiftUp: boolean;
+  shiftDown: boolean;
+  drsToggle: boolean;
+  ersBoost: boolean;
+  pitLimiterToggle: boolean;
+}
