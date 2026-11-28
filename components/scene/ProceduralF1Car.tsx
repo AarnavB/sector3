@@ -7,11 +7,12 @@ import {
   createAdaptiveCarMaterial,
   createCarbonWeaveTexture,
 } from '@/engine/graphics/presets';
-import { CarPhysicsSnapshot, CarSpec, GraphicsSettings, WeatherCondition } from '@/engine/types';
+import { CarSpec, GraphicsSettings, WeatherCondition } from '@/engine/types';
+import type { RenderSnapshot } from '@/engine/graphics/snapshotInterpolation';
 
 interface ProceduralF1CarProps {
   carSpec: CarSpec;
-  snapshotRef: React.MutableRefObject<CarPhysicsSnapshot | null>;
+  snapshotRef: React.MutableRefObject<RenderSnapshot | null>;
   graphics: GraphicsSettings;
   weather: WeatherCondition;
   isCockpitView: boolean;
@@ -132,9 +133,10 @@ export const ProceduralF1Car: React.FC<ProceduralF1CarProps> = ({
     targetPos.set(snap.pos[0], snap.pos[1] - 0.14, snap.pos[2]);
     targetQuat.set(snap.quat[0], snap.quat[1], snap.quat[2], snap.quat[3]);
 
-    const blend = Math.min(1, delta * 45);
-    carGroupRef.current.position.lerp(targetPos, blend);
-    carGroupRef.current.quaternion.slerp(targetQuat, blend);
+    // The pose is already interpolated in simulation time by RaceCanvas.
+    // Avoid applying a second frame-rate-dependent smoothing filter here.
+    carGroupRef.current.position.copy(targetPos);
+    carGroupRef.current.quaternion.copy(targetQuat);
 
     if (flSteerRef.current) flSteerRef.current.rotation.y = snap.frontWheelSteerRad;
     if (frSteerRef.current) frSteerRef.current.rotation.y = snap.frontWheelSteerRad;
