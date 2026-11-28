@@ -209,7 +209,8 @@ export class SoundEngine {
     const spectrum = buildExhaustSpectrum(
       this.carSpec.audio.fundamentalHarmonics,
       this.carSpec.audio.raspyFactor,
-      phaseOffsets[bankIndex]
+      phaseOffsets[bankIndex],
+      12
     );
     return this.ctx.createPeriodicWave(spectrum.real, spectrum.imag, {
       disableNormalization: false,
