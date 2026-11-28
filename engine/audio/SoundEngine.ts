@@ -56,7 +56,6 @@ export class SoundEngine {
   private lastShiftCounter = 0;
   private lastBoostBar = 0;
   private previousThrottle = 0;
-  private previousRpm = 0;
   private initialized = false;
 
   constructor(carSpec: CarSpec) {
@@ -123,7 +122,6 @@ export class SoundEngine {
 
     const ctx = this.ctx;
     const engineBus = this.engineBus;
-    const phaseOffsets = [-0.13, 0.17];
     const pans = [-0.28, 0.28];
 
     this.engineOscillators = [];
@@ -338,6 +336,8 @@ export class SoundEngine {
 
   public setCarSpec(spec: CarSpec): void {
     this.carSpec = spec;
+    this.previousThrottle = 0;
+    this.lastBoostBar = 0;
     if (!this.ctx) return;
 
     for (let index = 0; index < this.engineOscillators.length; index++) {
@@ -414,7 +414,7 @@ export class SoundEngine {
     // Two exhaust banks use the same firing order but separate pulse contours.
     this.engineOscillators.forEach((oscillator, index) => {
       oscillator.frequency.setTargetAtTime(
-        frequencies.firingHz * (index === 0 ? 0.999 : 1.001),
+        frequencies.firingHz,
         now,
         frequencySmoothing
       );
@@ -554,7 +554,6 @@ export class SoundEngine {
     );
 
     this.previousThrottle = snapshot.throttleApplied;
-    this.previousRpm = snapshot.rpm;
   }
 
   private fadeToZero(now: number): void {
