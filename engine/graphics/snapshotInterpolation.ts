@@ -43,11 +43,11 @@ export function createSnapshotHistory(): SnapshotHistory {
 
 export function createRenderSnapshot(snapshot: CarPhysicsSnapshot): RenderSnapshot {
   return {
-    pos: [...snapshot.pos],
-    quat: [...snapshot.quat],
+    pos: [...snapshot.pos] as [number, number, number],
+    quat: [...snapshot.quat] as [number, number, number, number],
     speedKph: snapshot.speedKph,
     frontWheelSteerRad: snapshot.frontWheelSteerRad,
-    wheelRotationsRad: [...snapshot.wheelRotationsRad],
+    wheelRotationsRad: [...snapshot.wheelRotationsRad] as [number, number, number, number],
     steerWheelAngleRad: snapshot.steerWheelAngleRad,
     drsActive: snapshot.drsActive,
     activeAeroXMode: snapshot.activeAeroXMode,
@@ -57,8 +57,8 @@ export function createRenderSnapshot(snapshot: CarPhysicsSnapshot): RenderSnapsh
     trackProgressFrac: snapshot.trackProgressFrac,
     trafficCars: snapshot.trafficCars.map((car) => ({
       ...car,
-      pos: [...car.pos],
-      quat: [...car.quat],
+      pos: [...car.pos] as [number, number, number],
+      quat: [...car.quat] as [number, number, number, number],
     })),
   };
 }
