@@ -9,7 +9,8 @@
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
     "test:physics": "tsx engine/physics/__tests__/verifyPhysics.ts",
-    "test:graphics": "tsx engine/graphics/__tests__/snapshotInterpolation.test.ts"
+    "test:graphics": "tsx engine/graphics/__tests__/snapshotInterpolation.test.ts",
+    "test:audio": "tsx engine/audio/__tests__/audioModel.test.ts"
   },
   "dependencies": {
     "next": "^16.4.6",
