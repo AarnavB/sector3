@@ -9,8 +9,11 @@ export function getPitLaneRouteCentreline(
   pitLane: TrackPitLaneGeometry
 ): TrackCanonicalCentrelinePoint[] {
   return [
-    ...pitLane.entryConnector.centreline,
-    ...pitLane.centreline.slice(1),
+    // The duplicated connector/lane junctions use the pit-lane endpoint's
+    // cross-section and surface metadata, rather than blending connector defaults
+    // into the pit lane at the first/last physical sample.
+    ...pitLane.entryConnector.centreline.slice(0, -1),
+    ...pitLane.centreline,
     ...pitLane.exitConnector.centreline.slice(1),
   ];
 }
