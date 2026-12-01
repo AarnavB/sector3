@@ -879,7 +879,7 @@ export class VehicleDynamicsEngine {
 
     this.lastAccelLongG = aLong / GRAVITY;
     this.lastAccelLatG = aLat / GRAVITY;
-    this.lastAccelVertG = ay / GRAVITY;
+    this.lastAccelVertG = aVert / GRAVITY;
 
     // Timing, Sectors, Lap Completion & Telemetry Logging
     const [s1Frac, s2Frac] = this.track.spec.sectorSplits;
