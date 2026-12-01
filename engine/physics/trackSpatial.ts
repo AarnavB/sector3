@@ -1,4 +1,5 @@
 import { SurfaceType, TrackNode, TrackSamplePoint, TrackSpec, TrackSurfaceDefinition } from '../types';
+import { assertCanonicalTrackLayout } from './trackGeometryValidation';
 
 /** Shared legacy barrier-envelope offset used by the current renderer and proxy collision. */
 export const TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M = 14.5;
@@ -24,6 +25,7 @@ function lerp(a: number, b: number, t: number): number {
  * with tangent, right lateral vector, banking-rotated surface up normal, curvature, and target speeds.
  */
 export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSamplePoint[] {
+  if (spec.canonicalLayout) assertCanonicalTrackLayout(spec.canonicalLayout);
   // The canonical layout is authoritative when present. TrackSpec.nodes is
   // retained as a compatibility adapter for older custom-track payloads.
   const canonicalLayout = spec.canonicalLayout;
@@ -518,6 +520,7 @@ export class TrackSpatialIndex {
 
   constructor(spec: TrackSpec) {
     this.spec = spec;
+    if (spec.canonicalLayout) assertCanonicalTrackLayout(spec.canonicalLayout);
     for (const material of spec.canonicalLayout?.surfaceMaterials ?? []) {
       this.surfaceMaterialsById.set(material.id, material);
       if (!this.surfaceMaterialsByType.has(material.type)) {
