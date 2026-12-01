@@ -3,6 +3,7 @@ import { buildSampledTrack } from '../engine/physics/trackSpatial';
 import { compileCircuit } from './trackBuilder';
 import { MODERN_CIRCUIT_BLUEPRINTS } from './tracksModern';
 import { CLASSIC_CIRCUIT_BLUEPRINTS } from './tracksClassic';
+import { createCanonicalTrackLayout } from './trackBuilder';
 
 const SKIDPAD_SPEC: TrackSpec = {
   id: 'skidpad',
@@ -34,6 +35,8 @@ const SKIDPAD_SPEC: TrackSpec = {
     { x: 200, y: 0, z: 0, width: 400, bankingDeg: 0, kerbLeft: false, kerbRight: false, runoffLeft: 'tarmac', runoffRight: 'tarmac' },
   ],
 };
+
+SKIDPAD_SPEC.canonicalLayout = createCanonicalTrackLayout(SKIDPAD_SPEC);
 
 function buildAllTracks(): Record<string, TrackSpec> {
   const map: Record<string, TrackSpec> = {};
