@@ -690,12 +690,28 @@ export class TrackSpatialIndex {
       surface = runoff === 'tarmac' ? 'asphalt' : runoff;
     }
 
-    // The same interpolated lateral frame is used by the renderer's road ribbon.
-    const clampedLateral = Math.max(
-      -halfWidth - 10,
-      Math.min(halfWidth + 10, lateralOffsetM)
-    );
-    const groundY = point.y + clampedLateral * point.ny + kerbBumpHeightM;
+    // Match the current renderer's cross-sections exactly:
+    // road: +20 mm; kerb: +25 to +45 mm above the road-edge reference;
+    // runoff apron: linear edge-to-outer-height transition.
+    const sideSign = lateralOffsetM < 0 ? -1 : 1;
+    const roadEdgeY = point.y + sideSign * halfWidth * point.ny;
+    let groundY: number;
+
+    if (surface === 'kerb' && !offTrack) {
+      const kerbT = Math.max(0, Math.min(1, (absoluteLateral - halfWidth) / 1.35));
+      const kerbTopOffsetM = lerp(0.025, 0.045, kerbT);
+      groundY = roadEdgeY + kerbTopOffsetM;
+      kerbBumpHeightM = kerbTopOffsetM - 0.02;
+    } else if (surface === 'pit' || offTrack) {
+      const runoffT = Math.max(
+        0,
+        Math.min(1, (absoluteLateral - halfWidth) / TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M)
+      );
+      groundY = lerp(roadEdgeY, point.y - 0.02, runoffT);
+    } else {
+      const roadLateral = Math.max(-halfWidth, Math.min(halfWidth, lateralOffsetM));
+      groundY = point.y + roadLateral * point.ny + 0.02;
+    }
 
     return {
       sampleIndex,
