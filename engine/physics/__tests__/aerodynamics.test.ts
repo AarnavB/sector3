@@ -101,6 +101,19 @@ function runAerodynamicsTests(): void {
     Math.max(1, stallBefore.frontWingDownforceN) < 0.02,
     'Wing post-stall regularisation must remain continuous across its transition');
 
+  const splitSpec = {
+    ...car.aero,
+    baseDragAreaCdA: 2.4,
+    dragAreas: { exposedWheelsCdA: 0.4, coolingCdA: 0.2 },
+  };
+  const splitDrag = evaluateAerodynamics(aeroInput({}, splitSpec));
+  near(
+    splitDrag.bodyDragN + splitDrag.exposedWheelDragN + splitDrag.coolingDragN,
+    splitDrag.dynamicPressurePa * 2.4,
+    1e-8,
+    'Legacy installation CdA must be conserved when wheel/cooling components are split out'
+  );
+
   // Moving the front-wing centre of pressure must move the corresponding pitch moment.
   const cpNear = evaluateAerodynamics(aeroInput({
     spec: { ...car.aero, centersOfPressure: { frontWingBodyM: [0, 0.2, 1.0] } },
