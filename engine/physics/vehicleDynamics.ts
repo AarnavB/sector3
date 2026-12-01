@@ -1090,14 +1090,16 @@ export class VehicleDynamicsEngine {
 
     // DRS detection is a directed crossing of its configured track coordinate.
     // The resulting eligibility is available to the next 240 Hz force evaluation.
-    if (!progressQuery.inPitLane) {
+    if (progressQuery.inPitLane) {
+      this.drsDetectionPassed = false;
+    } else {
       const canonicalDrsZones = this.track.spec.canonicalLayout?.drsZones;
       if (canonicalDrsZones) {
         for (const zone of canonicalDrsZones) {
           const detectionS = zone.detection.distanceFraction * this.track.totalLengthM;
           const crossingDirection = zone.detection.crossingDirection === 'both'
             ? 'both'
-            : zone.direction;
+            : zone.detection.crossingDirection;
           if (this.track.crossedLine(
             previousWorldX,
             previousWorldZ,
