@@ -1,4 +1,4 @@
-import { SurfaceType, TrackKerbProfile, TrackNode, TrackSamplePoint, TrackSpec, TrackSurfaceDefinition } from '../types';
+import { SurfaceType, TrackKerbProfile, TrackNode, TrackSamplePoint, TrackSpec, TrackSurfaceDefinition, TrackPitLaneGeometry } from '../types';
 import { assertCanonicalTrackLayout } from './trackGeometryValidation';
 
 /** Shared legacy barrier-envelope offset used by the current renderer and proxy collision. */
@@ -435,6 +435,8 @@ export interface TrackQueryResult {
   offTrack: boolean;
   inPitLane: boolean;
   kerbBumpHeightM: number;
+  pitLaneDistanceAlongM?: number;
+  pitLaneLateralOffsetM?: number;
 }
 
 function normalise3(x: number, y: number, z: number): [number, number, number] {
@@ -515,6 +517,26 @@ function interpolateTrackPoint(
  * Cell membership is conservative (each segment is inserted into every grid cell
  * intersecting its X/Z AABB), so a closest segment cannot be skipped by the ring search.
  */
+interface CompiledPitLaneSegment {
+  a: TrackPitLaneGeometry['centreline'][number];
+  b: TrackPitLaneGeometry['centreline'][number];
+  sStartM: number;
+  lengthM: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+interface PitLaneQueryResult {
+  distanceAlongM: number;
+  lateralOffsetM: number;
+  groundY: number;
+  surfaceMaterialId: string;
+  surfaceMaterial: TrackSurfaceDefinition | null;
+  surface: SurfaceType;
+}
+
 export class TrackSpatialIndex {
   public readonly spec: TrackSpec;
   public readonly samples: TrackSamplePoint[];
@@ -526,6 +548,8 @@ export class TrackSpatialIndex {
   private readonly surfaceMaterialsById = new Map<string, TrackSurfaceDefinition>();
   private readonly kerbProfilesById = new Map<string, TrackKerbProfile>();
   private readonly surfaceMaterialsByType = new Map<SurfaceType, TrackSurfaceDefinition>();
+  private readonly pitLaneSegments: CompiledPitLaneSegment[] = [];
+  private readonly pitLaneCells = new Map<string, number[]>();
   private readonly visitedSegments: Uint32Array;
   private queryStamp = 0;
   private minCellX = 0;
@@ -546,6 +570,7 @@ export class TrackSpatialIndex {
       }
     }
     this.isSkidpad = spec.id === 'skidpad';
+    this.buildPitLaneIndex(spec.canonicalLayout?.pitLane ?? null);
     this.samples =
       spec.sampledPoints && spec.sampledPoints.length > 0
         ? spec.sampledPoints
@@ -562,6 +587,132 @@ export class TrackSpatialIndex {
 
     this.visitedSegments = new Uint32Array(this.samples.length);
     this.buildSegmentGrid();
+  }
+
+  private buildPitLaneIndex(pitLane: TrackPitLaneGeometry | null): void {
+    if (!pitLane || pitLane.centreline.length < 2) return;
+    let distanceAlongM = 0;
+    for (let i = 0; i < pitLane.centreline.length - 1; i++) {
+      const a = pitLane.centreline[i];
+      const b = pitLane.centreline[i + 1];
+      const lengthM = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      if (lengthM < 1e-5) continue;
+      const extent = Math.max(
+        a.leftWidthM, a.rightWidthM, b.leftWidthM, b.rightWidthM
+      ) + 1;
+      const segment: CompiledPitLaneSegment = {
+        a,
+        b,
+        sStartM: distanceAlongM,
+        lengthM,
+        minX: Math.min(a.x, b.x) - extent,
+        maxX: Math.max(a.x, b.x) + extent,
+        minZ: Math.min(a.z, b.z) - extent,
+        maxZ: Math.max(a.z, b.z) + extent,
+      };
+      const segmentIndex = this.pitLaneSegments.length;
+      this.pitLaneSegments.push(segment);
+      distanceAlongM += lengthM;
+      const minCellX = Math.floor(segment.minX / this.cellSizeM);
+      const maxCellX = Math.floor(segment.maxX / this.cellSizeM);
+      const minCellZ = Math.floor(segment.minZ / this.cellSizeM);
+      const maxCellZ = Math.floor(segment.maxZ / this.cellSizeM);
+      for (let x = minCellX; x <= maxCellX; x++) {
+        for (let z = minCellZ; z <= maxCellZ; z++) {
+          const key = this.cellKey(x, z);
+          const list = this.pitLaneCells.get(key);
+          if (list) list.push(segmentIndex);
+          else this.pitLaneCells.set(key, [segmentIndex]);
+        }
+      }
+    }
+  }
+
+  private queryCanonicalPitLane(x: number, z: number, worldY?: number): PitLaneQueryResult | null {
+    if (this.pitLaneSegments.length === 0) return null;
+    const cellX = Math.floor(x / this.cellSizeM);
+    const cellZ = Math.floor(z / this.cellSizeM);
+    const candidates = this.pitLaneCells.get(this.cellKey(cellX, cellZ));
+    if (!candidates) return null;
+
+    let bestDistanceSq = Infinity;
+    let best: {
+      segment: CompiledPitLaneSegment;
+      t: number;
+      px: number;
+      py: number;
+      pz: number;
+      right: [number, number, number];
+      lateral: number;
+    } | null = null;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const segment = this.pitLaneSegments[candidates[i]];
+      const { a, b } = segment;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dz = b.z - a.z;
+      const denominator = dx * dx + dz * dz + (worldY === undefined ? 0 : dy * dy);
+      const projection =
+        (x - a.x) * dx +
+        (z - a.z) * dz +
+        (worldY === undefined ? 0 : (worldY - a.y) * dy);
+      const t = denominator > 1e-10
+        ? Math.max(0, Math.min(1, projection / denominator))
+        : 0;
+      const px = a.x + dx * t;
+      const py = a.y + dy * t;
+      const pz = a.z + dz * t;
+      const ex = x - px;
+      const ey = worldY === undefined ? 0 : worldY - py;
+      const ez = z - pz;
+      const distanceSq = ex * ex + ey * ey + ez * ez;
+      if (distanceSq >= bestDistanceSq) continue;
+
+      const [tx, ty, tz] = normalise3(dx, dy, dz);
+      const rightRaw: [number, number, number] = [-tz, 0, tx];
+      const rightLength = Math.hypot(rightRaw[0], rightRaw[1], rightRaw[2]);
+      let right: [number, number, number] = rightLength > 1e-8
+        ? [rightRaw[0] / rightLength, rightRaw[1] / rightLength, rightRaw[2] / rightLength]
+        : [1, 0, 0];
+      const up = normalise3(
+        right[1] * tz - right[2] * ty,
+        right[2] * tx - right[0] * tz,
+        right[0] * ty - right[1] * tx
+      );
+      const bankingRad = lerp(a.bankingRad, b.bankingRad, t);
+      const cb = Math.cos(bankingRad);
+      const sb = Math.sin(bankingRad);
+      right = [
+        right[0] * cb + up[0] * sb,
+        right[1] * cb + up[1] * sb,
+        right[2] * cb + up[2] * sb,
+      ];
+      const lateral =
+        (x - px) * right[0] +
+        (worldY === undefined ? 0 : (worldY - py) * right[1]) +
+        (z - pz) * right[2];
+      bestDistanceSq = distanceSq;
+      best = { segment, t, px, py, pz, right, lateral };
+    }
+
+    if (!best) return null;
+    const leftWidthM = lerp(best.segment.a.leftWidthM, best.segment.b.leftWidthM, best.t);
+    const rightWidthM = lerp(best.segment.a.rightWidthM, best.segment.b.rightWidthM, best.t);
+    if (best.lateral < -leftWidthM || best.lateral > rightWidthM) return null;
+
+    const surfaceId = best.t < 0.5
+      ? best.segment.a.roadSurfaceId
+      : best.segment.b.roadSurfaceId;
+    const material = this.surfaceMaterialsById.get(surfaceId) ?? null;
+    return {
+      distanceAlongM: best.segment.sStartM + best.segment.lengthM * best.t,
+      lateralOffsetM: best.lateral,
+      groundY: best.py + best.lateral * best.right[1] + 0.02,
+      surfaceMaterialId: surfaceId,
+      surfaceMaterial: material,
+      surface: material?.type ?? 'pit',
+    };
   }
 
   private cellKey(cellX: number, cellZ: number): string {
