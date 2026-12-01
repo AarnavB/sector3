@@ -4,7 +4,7 @@ import {
   AeroTelemetry,
   CarSetup,
 } from '../types';
-import { Vector3, magnitude } from './vector3';
+import { Vector3 } from './vector3';
 import { interpolateAeroRideHeightMap } from './aeroMaps';
 
 export const DEFAULT_AERO_ENVIRONMENT: AeroEnvironment = {
@@ -65,6 +65,10 @@ export interface AeroEvalOutput extends AeroTelemetry {
 
 const RAD = 180 / Math.PI;
 const EPSILON = 1e-9;
+// Broad numerical safety bounds, not physical operating targets or calibration data.
+const MAX_RELATIVE_AIR_SPEED_MPS = 250;
+const MAX_EFFECTIVE_AREA_M2 = 25;
+const MAX_RIDE_HEIGHT_MM = 500;
 
 function clamp(value: number, min: number, max: number): number {
   return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : min;
@@ -78,12 +82,20 @@ function vec(value?: Vector3): Vector3 {
   if (!value || ![value.x, value.y, value.z].every(Number.isFinite)) {
     return { x: 0, y: 0, z: 0 };
   }
-  return value;
+  const speed = Math.hypot(value.x, value.y, value.z);
+  if (!Number.isFinite(speed) || speed <= MAX_RELATIVE_AIR_SPEED_MPS) return value;
+  const scale = MAX_RELATIVE_AIR_SPEED_MPS / speed;
+  return { x: value.x * scale, y: value.y * scale, z: value.z * scale };
 }
 
 function point(value: [number, number, number] | undefined, fallback: [number, number, number]): [number, number, number] {
   if (!value || !value.every(Number.isFinite)) return fallback;
-  return [value[0], value[1], value[2]];
+  // Keep a malformed centre-of-pressure input from creating unbounded chassis moments.
+  return [
+    clamp(value[0], -10, 10),
+    clamp(value[1], -10, 10),
+    clamp(value[2], -10, 10),
+  ];
 }
 
 function smoothWingArea(angleDeg: number, areaPerDeg: number): number {
@@ -180,7 +192,7 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
     y: 0,
     z: finite(input.speedMps, 0),
   });
-  const relativeAirSpeed = magnitude(relativeAir);
+  const relativeAirSpeed = Math.hypot(relativeAir.x, relativeAir.y, relativeAir.z);
   const density = clamp(finite(input.airDensityKgM3, DEFAULT_AERO_ENVIRONMENT.airDensityKgM3), 0.3, 2.0);
   const q = 0.5 * density * relativeAirSpeed * relativeAirSpeed;
 
@@ -216,9 +228,9 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
 
   const frontWingSetting = clamp(finite(setup.frontWingAngle, 0), 0, 60);
   const rearWingSetting = clamp(finite(setup.rearWingAngle, 0), 0, 60);
-  const frontWingAreaPerDeg = Math.max(0, finite(spec.frontWingClPerDeg, 0));
-  const rearWingAreaPerDeg = Math.max(0, finite(spec.rearWingClPerDeg, 0));
-  const wingDragPerDeg = Math.max(0, finite(spec.wingCdPerDeg, 0));
+  const frontWingAreaPerDeg = clamp(finite(spec.frontWingClPerDeg, 0), 0, 0.5);
+  const rearWingAreaPerDeg = clamp(finite(spec.rearWingClPerDeg, 0), 0, 0.5);
+  const wingDragPerDeg = clamp(finite(spec.wingCdPerDeg, 0), 0, 0.5);
   const frontWingAngle = frontWingSetting + alphaAngleDeg;
   const rearWingAngle = rearWingSetting + alphaAngleDeg;
   let frontWingArea = smoothWingArea(frontWingAngle, frontWingAreaPerDeg) * wingYawScale;
@@ -244,14 +256,14 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
     input.frontRideHeightMm,
     finite(setup.frontRideHeightMm, finite(spec.groundEffect.optimalRideHeightMm, 20))
   );
-  const frontLeftRh = finite(input.frontRideHeightLeftMm, fallbackRideHeight);
-  const frontRightRh = finite(input.frontRideHeightRightMm, fallbackRideHeight);
+  const frontLeftRh = clamp(finite(input.frontRideHeightLeftMm, fallbackRideHeight), 0, MAX_RIDE_HEIGHT_MM);
+  const frontRightRh = clamp(finite(input.frontRideHeightRightMm, fallbackRideHeight), 0, MAX_RIDE_HEIGHT_MM);
   const rearFallbackRideHeight = finite(
     input.rearRideHeightMm,
     finite(setup.rearRideHeightMm, finite(spec.groundEffect.optimalRideHeightMm, 20))
   );
-  const rearLeftRh = finite(input.rearRideHeightLeftMm, rearFallbackRideHeight);
-  const rearRightRh = finite(input.rearRideHeightRightMm, rearFallbackRideHeight);
+  const rearLeftRh = clamp(finite(input.rearRideHeightLeftMm, rearFallbackRideHeight), 0, MAX_RIDE_HEIGHT_MM);
+  const rearRightRh = clamp(finite(input.rearRideHeightRightMm, rearFallbackRideHeight), 0, MAX_RIDE_HEIGHT_MM);
   const map = spec.groundEffect.rideHeightMap;
   const useMap = !!map;
   const leftMap = useMap ? interpolateAeroRideHeightMap(map!, frontLeftRh, rearLeftRh) : null;
@@ -268,12 +280,12 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
     floorRightRearArea = rightMap.rearDownforceAreaM2;
   } else {
     const ge = spec.groundEffect;
-    const floorBaseArea = Math.max(0, finite(ge.peakClA, 0));
+    const floorBaseArea = clamp(finite(ge.peakClA, 0), 0, MAX_EFFECTIVE_AREA_M2);
     const baseFrontShare = clamp(spec.aeroBalanceBaseFrontPct / 100, 0.3, 0.62);
     const baseRearShare = 1 - baseFrontShare;
-    const optimalRideHeightMm = finite(ge.optimalRideHeightMm, 20);
-    const stallRideHeightMm = finite(ge.stallRideHeightMm, 4);
-    const sensitivity = Math.max(0, finite(ge.sensitivitySlope, 0.01)) * (ge.enabled ? 1 : 0.45);
+    const optimalRideHeightMm = clamp(finite(ge.optimalRideHeightMm, 20), 0, MAX_RIDE_HEIGHT_MM);
+    const stallRideHeightMm = clamp(finite(ge.stallRideHeightMm, 4), 0, MAX_RIDE_HEIGHT_MM);
+    const sensitivity = clamp(finite(ge.sensitivitySlope, 0.01), 0, 1) * (ge.enabled ? 1 : 0.45);
     floorLeftFrontArea = floorBaseArea * baseFrontShare *
       smoothRideHeightResponse(frontLeftRh, optimalRideHeightMm, stallRideHeightMm, sensitivity, ge.enabled);
     floorRightFrontArea = floorBaseArea * baseFrontShare *
@@ -317,7 +329,7 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
     0.28
   );
 
-  const baseLiftArea = Math.max(0, Math.abs(finite(spec.baseLiftCoeffClA, 0))) * wingYawScale;
+  const baseLiftArea = clamp(Math.abs(finite(spec.baseLiftCoeffClA, 0)), 0, MAX_EFFECTIVE_AREA_M2) * wingYawScale;
   const baseFrontShare = clamp(spec.aeroBalanceBaseFrontPct / 100, 0.3, 0.62);
   const baseBodyFrontArea = baseLiftArea * baseFrontShare;
   const baseBodyRearArea = baseLiftArea * (1 - baseFrontShare);
@@ -334,13 +346,13 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
   const totalDownforceN = downforceFrontN + downforceRearN;
 
   const dragAreas = spec.dragAreas;
-  const legacyInstallationCdA = Math.max(0, finite(spec.baseDragAreaCdA, 0));
-  const wheelCdA = Math.max(0, finite(dragAreas?.exposedWheelsCdA, 0));
-  const coolingCdA = Math.max(0, finite(dragAreas?.coolingCdA, 0));
+  const legacyInstallationCdA = clamp(finite(spec.baseDragAreaCdA, 0), 0, MAX_EFFECTIVE_AREA_M2);
+  const wheelCdA = clamp(finite(dragAreas?.exposedWheelsCdA, 0), 0, MAX_EFFECTIVE_AREA_M2);
+  const coolingCdA = clamp(finite(dragAreas?.coolingCdA, 0), 0, MAX_EFFECTIVE_AREA_M2);
   // Unspecified body area is the residual legacy installation CdA after any
   // explicitly configured wheel/cooling components have been accounted for.
   const bodyCdA = dragAreas
-    ? Math.max(0, finite(dragAreas.bodyCdA, Math.max(0, legacyInstallationCdA - wheelCdA - coolingCdA)))
+    ? clamp(finite(dragAreas.bodyCdA, Math.max(0, legacyInstallationCdA - wheelCdA - coolingCdA)), 0, MAX_EFFECTIVE_AREA_M2)
     : legacyInstallationCdA;
   const wingCdA = frontWingCdA + rearWingCdA;
   // Finite-wing induced drag: CL² × S / (π × AR × e), using effective C×A as the lift-area proxy.
@@ -365,7 +377,7 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
   const wakeDragReductionN = Math.max(0, baseDragNWithoutWake - dragN);
 
   // Sideforce is signed against lateral relative airflow; fallback coefficient area is provisional.
-  const sideForceArea = Math.max(0, finite(spec.sideForceAreaM2, bodyCdA * 0.35));
+  const sideForceArea = clamp(finite(spec.sideForceAreaM2, bodyCdA * 0.35), 0, MAX_EFFECTIVE_AREA_M2);
   const sideForceN = -q * sideForceArea * Math.sin(yawAngleRad) * Math.cos(yawAngleRad);
   const dragForceBodyN: [number, number, number] = relativeAirSpeed > EPSILON
     ? [
