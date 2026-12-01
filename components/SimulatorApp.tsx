@@ -386,6 +386,7 @@ export const SimulatorApp: React.FC = () => {
       {modal === 'telemetry' && (
         <TelemetryViewer
           laps={completedLaps}
+          snapshot={hudSnapshot}
           onClose={() => setModal('none')}
         />
       )}
