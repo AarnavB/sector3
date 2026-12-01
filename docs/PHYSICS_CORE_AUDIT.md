@@ -307,3 +307,12 @@ A generic rigid-body static-contact solver was added, including normal and frict
 Added track spatial and collision tests to the physics test script. **Tests have not been run**: this workflow has GitHub repository access but no local Node.js execution or browser; outbound clone access from the container was unavailable. Typecheck, all test commands, build, deployment and driving verification are unverified.
 
 Outstanding items include surveyed circuit geometry and licensing provenance; complete canonical boundary/cross-section/surface/kerb/obstacle/pit/timing source data; local water/surface physics; full wall/body/wheel collision and CCD; actual pit-lane geometry; custom-track migration; feature-rich minimaps; and full project/browser validation.
+
+
+### Additional Stage 5 consistency work
+
+- The generic barrier proxy now uses an oriented body support rectangle (0.95 m half-width, 2.8 m half-length by default), theme-matched legacy wall height, and a representative contact-height gate. It remains a provisional envelope, not a physical mesh/collider or full-body continuous collision solver.
+- The HUD minimap displays the road-width outline, start/finish, sectors and DRS zones from the same sampled track coordinates.
+- A non-kerbed road edge is now treated as runoff/off-track immediately outside the road boundary rather than as an unmarked legal kerb strip.
+- Directed line crossings also verify the projected longitudinal neighbourhood to reduce branch ambiguity at nearby self-crossings.
+- Added `npm run test:track` as a standalone script and chained it into `npm run test:physics`.
