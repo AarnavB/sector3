@@ -238,9 +238,11 @@ export function validateCanonicalTrackLayout(
       !finite(zone.zoneEndFraction) ||
       zone.zoneStartFraction < 0 || zone.zoneStartFraction >= 1 ||
       zone.zoneEndFraction < 0 || zone.zoneEndFraction >= 1 ||
-      zone.zoneStartFraction === zone.zoneEndFraction
+      (zone.coversEntireLap === true
+        ? zone.zoneStartFraction !== zone.zoneEndFraction
+        : zone.zoneStartFraction === zone.zoneEndFraction)
     ) {
-      errors.push('DRS zone "' + zone.id + '": start/end fractions must be distinct values in [0,1)');
+      errors.push('DRS zone "' + zone.id + '": fractions must be in [0,1); equal endpoints require coversEntireLap=true');
     }
   }
 
