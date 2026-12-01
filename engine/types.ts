@@ -386,6 +386,144 @@ export interface TrackGeometryProvenance {
   notes: string;
 }
 
+export type TrackBoundaryFeatureKind =
+  | 'white-line'
+  | 'kerb-edge'
+  | 'grass-edge'
+  | 'gravel-edge'
+  | 'runoff-edge'
+  | 'wall';
+
+export type TrackObstacleKind =
+  | 'concrete-wall'
+  | 'armco'
+  | 'tyre-barrier'
+  | 'tecpro'
+  | 'pit-wall'
+  | 'fixed-obstacle';
+
+export interface TrackSurfacePhysicalProperties {
+  /** Dry peak friction coefficient; requires reference calibration before use. */
+  dryFrictionCoefficient?: number;
+  /** Ratio applied to dry friction when wet; requires calibration. */
+  wetGripRatio?: number;
+  rollingResistanceCoefficient?: number;
+  roughnessRmsM?: number;
+  waterRetentionFactor?: number;
+  drainageCoefficient?: number;
+  thermalConductivityWmK?: number;
+}
+
+export interface TrackSurfaceDefinition {
+  id: string;
+  type: SurfaceType;
+  calibrationStatus: 'unvalidated' | 'reference-calibrated';
+  physicalProperties?: TrackSurfacePhysicalProperties;
+  notes: string;
+}
+
+export interface TrackCanonicalCentrelinePoint {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  leftWidthM: number;
+  rightWidthM: number;
+  bankingRad: number;
+  camberRad: number;
+  roadSurfaceId: string;
+  kerbLeftProfileId?: string;
+  kerbRightProfileId?: string;
+  runoffLeftSurfaceId: string;
+  runoffRightSurfaceId: string;
+  speedHintKph?: number;
+}
+
+export interface TrackKerbProfile {
+  id: string;
+  shape: 'painted-flat' | 'raised-linear' | 'serrated' | 'aggressive-block';
+  widthM: number;
+  innerHeightM: number;
+  outerHeightM: number;
+  surfaceId: string;
+  calibrationStatus: 'unvalidated' | 'reference-calibrated';
+  notes: string;
+}
+
+export interface TrackBoundaryDefinition {
+  id: string;
+  side: 'left' | 'right';
+  kind: TrackBoundaryFeatureKind;
+  source: 'road-cross-section' | 'explicit-survey';
+  notes: string;
+}
+
+export interface TrackObstacleSegment {
+  id: string;
+  kind: TrackObstacleKind;
+  start: { x: number; y: number; z: number };
+  end: { x: number; y: number; z: number };
+  heightM: number;
+  thicknessM: number;
+  restitution: number;
+  friction: number;
+  deformable: boolean;
+  source: 'surveyed' | 'manual-reconstruction' | 'custom-user';
+}
+
+export interface TrackLineReference {
+  id: string;
+  kind: 'start-finish' | 'sector' | 'drs-detection' | 'pit-entry' | 'pit-exit';
+  /** Fraction of the compiled centreline arc length; runtime resolves this to metres. */
+  distanceFraction: number;
+  crossingDirection: 'forward' | 'reverse' | 'both';
+}
+
+export interface TrackDrsZoneReference {
+  id: string;
+  detection: TrackLineReference;
+  zoneStartFraction: number;
+  zoneEndFraction: number;
+  direction: 'forward' | 'reverse';
+}
+
+export interface TrackPitLaneGeometry {
+  id: string;
+  centreline: TrackCanonicalCentrelinePoint[];
+  leftWidthM: number;
+  rightWidthM: number;
+  entryConnectorId: string;
+  exitConnectorId: string;
+  pitBoxIds: string[];
+  speedLimitKph: number;
+}
+
+export interface TrackGridSlotDefinition {
+  id: string;
+  distanceFraction: number;
+  lateralOffsetM: number;
+  headingOffsetRad: number;
+}
+
+export interface CanonicalTrackLayout {
+  schemaVersion: 1;
+  layoutId: string;
+  revision: number;
+  units: 'metres-radians-seconds';
+  coordinateSystem: 'right-handed-world-y-up';
+  provenance: TrackGeometryProvenance;
+  centreline: TrackCanonicalCentrelinePoint[];
+  surfaceMaterials: TrackSurfaceDefinition[];
+  kerbProfiles: TrackKerbProfile[];
+  boundaries: TrackBoundaryDefinition[];
+  obstacles: TrackObstacleSegment[];
+  pitLane: TrackPitLaneGeometry | null;
+  startFinish: TrackLineReference;
+  sectors: TrackLineReference[];
+  drsZones: TrackDrsZoneReference[];
+  gridSlots: TrackGridSlotDefinition[];
+}
+
 export interface TrackSpec {
   /** Physical atmosphere for the session; visuals/weather alone do not set aero conditions. */
   aeroEnvironment?: AeroEnvironment;
@@ -407,6 +545,8 @@ export interface TrackSpec {
   pitSpeedLimitKph: number;
   lapRecordDisplay: string;
   nodes: TrackNode[];
+  /** Canonical layout source. Optional only for compatibility with legacy custom tracks during migration. */
+  canonicalLayout?: CanonicalTrackLayout;
   /** Provenance and confidence for the authoring geometry; required for verified catalogue data. */
   geometryProvenance?: TrackGeometryProvenance;
   sampledPoints?: TrackSamplePoint[];
