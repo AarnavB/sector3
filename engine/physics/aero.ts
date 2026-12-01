@@ -357,7 +357,7 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
   const floorReference = Math.max(0.05, finite(spec.groundEffect.peakClA, 0.5));
   const floorPerformanceFront = clamp(floorFrontArea / Math.max(0.01, floorReference * baseFrontShare), 0, 1.5);
   const floorPerformanceRear = clamp(floorRearArea / Math.max(0.01, floorReference * (1 - baseFrontShare)), 0, 1.5);
-  const floorBottoming = Math.min(frontLeftRh, frontRightRh, rearLeftRh, rearRightRh) <= 1.0;
+  const floorBottoming = Math.min(frontLeftRh, frontRightRh, rearLeftRh, rearRightRh) <= 3.0;
   const aeroBalanceFrontPct = totalDownforceN > EPSILON
     ? (downforceFrontN / totalDownforceN) * 100
     : clamp(spec.aeroBalanceBaseFrontPct, 0, 100);
