@@ -38,9 +38,9 @@ function sanitizeAeroEnvironment(environment?: AeroEnvironment): AeroEnvironment
   return {
     airDensityKgM3: clamp(Number.isFinite(density) ? density as number : DEFAULT_AERO_ENVIRONMENT.airDensityKgM3, 0.3, 2.0),
     windVelocityWorldMps: [
-      Number.isFinite(wind?.[0]) ? wind![0] : 0,
-      Number.isFinite(wind?.[1]) ? wind![1] : 0,
-      Number.isFinite(wind?.[2]) ? wind![2] : 0,
+      Number.isFinite(wind?.[0]) ? clamp(wind![0], -100, 100) : 0,
+      Number.isFinite(wind?.[1]) ? clamp(wind![1], -100, 100) : 0,
+      Number.isFinite(wind?.[2]) ? clamp(wind![2], -100, 100) : 0,
     ],
   };
 }
