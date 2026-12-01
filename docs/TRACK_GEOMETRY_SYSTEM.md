@@ -300,3 +300,19 @@ The collision shape remains a simplified chassis OBB, not a complete vehicle con
 - These tests are wired through `npm run test:track` and `npm run test:physics`.
 
 **Execution status:** the added tests have not been executed in this session. The Vercel check for the current branch head reports a build-rate-limit failure from the deployment provider; this is a provider-side deployment limit, not a passing build or a compiler diagnostic. Local typecheck, physics/graphics/audio tests, production build and browser driving remain unverified.
+
+
+---
+
+## Stage 5 continuation — pit-lane navigation and direction-aware map systems
+
+**Updated:** 2026-12-01
+
+- HUD minimap and circuit-selection preview now include the separate canonical pit-lane centreline. Their 2D bounds expand to include the pit lane, avoiding clipping when it lies outside the main road footprint.
+- The HUD pit-limiter label displays the active layout's configured pit speed limit rather than a fixed 80 km/h label.
+- Player and traffic heading vectors on the HUD minimap are projected from their simulation quaternions; positions remain sourced from actual physics snapshots.
+- DRS minimap paths now follow their configured forward/reverse direction.
+- Reverse and bidirectional line-crossing regression cases were added. Canonical DRS detection uses the explicit detection-line crossing direction; the zone direction remains responsible for interpreting the zone interval.
+- DRS detection eligibility is cleared while the vehicle occupies the canonical pit-lane surface, preventing a detection pass from carrying through a pit traversal.
+
+The separate pit lane still lacks actual entry/exit connector curve data, pit-box geometry, and a main-track-to-pit-track longitudinal progress mapping. The added map line is a projection of the pit-lane source centreline, not proof of a continuous driveable pit route.
