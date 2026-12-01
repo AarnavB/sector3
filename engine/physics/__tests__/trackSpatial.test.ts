@@ -102,6 +102,27 @@ function runTrackSpatialTests(): void {
     },
   };
   canonicalSpec.canonicalLayout = createCanonicalTrackLayout(canonicalSpec);
+  const fullLapDrsSpec: TrackSpec = {
+    ...canonicalSpec,
+    drsZones: [{ id: 'FULL_LAP_TEST', detectionStartFrac: 0, zoneStartFrac: 0, zoneEndFrac: 1 }],
+  };
+  const fullLapCanonical = createCanonicalTrackLayout(fullLapDrsSpec);
+  assert(fullLapCanonical.drsZones[0].coversEntireLap === true,
+    'legacy 0-to-1 DRS intervals preserve their full-lap meaning');
+  near(fullLapCanonical.drsZones[0].zoneEndFraction, 0, 0,
+    'full-lap DRS end is normalized to the closed-loop seam');
+  assert(validateCanonicalTrackLayout(fullLapCanonical).valid,
+    'explicit full-lap DRS zone passes canonical validation');
+  const invalidEmptyDrs = {
+    ...fullLapCanonical,
+    drsZones: [{
+      ...fullLapCanonical.drsZones[0],
+      coversEntireLap: false,
+    }],
+  };
+  assert(!validateCanonicalTrackLayout(invalidEmptyDrs).valid,
+    'equal DRS endpoints without full-lap intent are rejected');
+
   const validCanonical = validateCanonicalTrackLayout(canonicalSpec.canonicalLayout);
   assert(validCanonical.valid, 'generated canonical source passes structural validation');
   const invalidCanonical = {
