@@ -335,6 +335,7 @@ export class VehicleDynamicsEngine {
 
   public step(inputs: ControlInputs, dt: number = FIXED_DT): CarPhysicsSnapshot {
     const previousWorldX = this.x;
+    const previousWorldY = this.y;
     const previousWorldZ = this.z;
     this.simTime += dt;
     this.currentLapTimeS += dt;
@@ -354,7 +355,7 @@ export class VehicleDynamicsEngine {
     this.prevPitToggle = inputs.pitLimiterToggle;
 
     // Query track at CG
-    const cgQuery = this.track.query(this.x, this.z, this.trackSampleHint);
+    const cgQuery = this.track.query(this.x, this.z, this.trackSampleHint, this.y);
     this.trackSampleHint = cgQuery.sampleIndex;
     const frac = cgQuery.point.frac;
 
@@ -583,7 +584,8 @@ export class VehicleDynamicsEngine {
       const offsetWorld = rotateVector(bodyToWorld, { x: lx, y: 0, z: lz });
       const wx = this.x + offsetWorld.x;
       const wz = this.z + offsetWorld.z;
-      const query = this.track.query(wx, wz, this.trackSampleHint);
+      const wy = this.y + offsetWorld.y;
+      const query = this.track.query(wx, wz, this.trackSampleHint, wy);
       const surfaceNormal = normalize({
         x: query.point.ux,
         y: query.point.uy,
@@ -1006,7 +1008,7 @@ export class VehicleDynamicsEngine {
     // Re-query the integrated chassis position so collision, session systems and
     // telemetry use one continuous track coordinate. The legacy barrier proxy
     // resolves an off-axis rigid-body impulse instead of teleporting the CG.
-    let progressQuery = this.track.query(this.x, this.z, this.trackSampleHint);
+    let progressQuery = this.track.query(this.x, this.z, this.trackSampleHint, this.y);
     this.trackSampleHint = progressQuery.sampleIndex;
     if (this.sessionMode !== 'skidpad') {
       const isStreetBarrier =
@@ -1019,7 +1021,7 @@ export class VehicleDynamicsEngine {
         { barrierHeightM: isStreetBarrier ? 1.45 : 1.1 }
       );
       if (barrierContact?.positionalCorrectionM) {
-        progressQuery = this.track.query(this.x, this.z, this.trackSampleHint);
+        progressQuery = this.track.query(this.x, this.z, this.trackSampleHint, this.y);
         this.trackSampleHint = progressQuery.sampleIndex;
       }
     }
@@ -1030,7 +1032,7 @@ export class VehicleDynamicsEngine {
     for (const zone of this.track.spec.drsZones) {
       const detectionS = zone.detectionStartFrac * this.track.totalLengthM;
       if (this.track.crossedForwardLine(
-        previousWorldX, previousWorldZ, this.x, this.z, detectionS
+        previousWorldX, previousWorldZ, this.x, this.z, detectionS, 0, previousWorldY, this.y
       )) {
         this.drsDetectionPassed = true;
       }
@@ -1047,7 +1049,7 @@ export class VehicleDynamicsEngine {
       let outsideTyres = 0;
       for (let wheel = 0; wheel < 4; wheel++) {
         const contact = cornerContactPositions[wheel];
-        const wheelQuery = this.track.query(contact.x, contact.z, this.trackSampleHint);
+        const wheelQuery = this.track.query(contact.x, contact.z, this.trackSampleHint, contact.y);
         if (wheelQuery.offTrack && !wheelQuery.inPitLane) outsideTyres++;
       }
       if (outsideTyres === 4) {
@@ -1055,10 +1057,12 @@ export class VehicleDynamicsEngine {
       }
 
       const s1Crossing = this.track.crossedForwardLine(
-        previousWorldX, previousWorldZ, this.x, this.z, s1Frac * this.track.totalLengthM
+        previousWorldX, previousWorldZ, this.x, this.z, s1Frac * this.track.totalLengthM,
+        0, previousWorldY, this.y
       );
       const s2Crossing = this.track.crossedForwardLine(
-        previousWorldX, previousWorldZ, this.x, this.z, s2Frac * this.track.totalLengthM
+        previousWorldX, previousWorldZ, this.x, this.z, s2Frac * this.track.totalLengthM,
+        0, previousWorldY, this.y
       );
 
       if (this.currentSector === 1 && s1Crossing) {
@@ -1082,7 +1086,7 @@ export class VehicleDynamicsEngine {
       }
 
       const startFinishCrossing = this.track.crossedForwardLine(
-        previousWorldX, previousWorldZ, this.x, this.z, 0
+        previousWorldX, previousWorldZ, this.x, this.z, 0, 0, previousWorldY, this.y
       );
       const lapEventTimeS = startFinishCrossing
         ? this.currentLapTimeS - dt * (1 - startFinishCrossing.stepFraction)
