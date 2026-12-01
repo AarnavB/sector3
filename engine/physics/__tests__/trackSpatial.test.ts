@@ -124,18 +124,20 @@ function runTrackSpatialTests(): void {
     ...trackSpec,
     sampledPoints: asymmetricSamples,
   });
-  const asymmetricPoint = asymmetricSamples[15];
+  const asymmetricPoint = asymmetricSamples.find((point) => !point.kerbLeft);
+  assert(asymmetricPoint !== undefined, 'asymmetric fixture includes a left edge without kerb');
+  const asymmetricHint = asymmetricSamples.indexOf(asymmetricPoint!);
   const withinWideRightEdge = asymmetricIndex.query(
-    asymmetricPoint.x + asymmetricPoint.nx * 7,
-    asymmetricPoint.z + asymmetricPoint.nz * 7,
-    15
+    asymmetricPoint!.x + asymmetricPoint!.nx * 7,
+    asymmetricPoint!.z + asymmetricPoint!.nz * 7,
+    asymmetricHint
   );
   assert(!withinWideRightEdge.offTrack && withinWideRightEdge.surface === 'asphalt',
     'right-side asymmetric width extends the road to its authored 8m edge');
   const outsideNarrowLeftEdge = asymmetricIndex.query(
-    asymmetricPoint.x - asymmetricPoint.nx * 5,
-    asymmetricPoint.z - asymmetricPoint.nz * 5,
-    15
+    asymmetricPoint!.x - asymmetricPoint!.nx * 5,
+    asymmetricPoint!.z - asymmetricPoint!.nz * 5,
+    asymmetricHint
   );
   assert(outsideNarrowLeftEdge.offTrack,
     'left-side asymmetric width keeps the narrower 4m edge authoritative');
