@@ -165,9 +165,38 @@ export interface PowertrainSpec {
   };
 }
 
+export interface AeroRideHeightMap {
+  /** Monotonically increasing ride-height samples in millimetres. */
+  frontRideHeightMm: number[];
+  rearRideHeightMm: number[];
+  /** Effective downforce coefficient areas (C × A, m²), indexed [front sample][rear sample]. */
+  frontDownforceAreaM2: number[][];
+  rearDownforceAreaM2: number[][];
+}
+
+export interface AeroCenterOfPressureSpec {
+  /** Each point is metres from sprung-mass CG in body axes (+X left, +Y up, +Z forward). */
+  frontWingBodyM?: [number, number, number];
+  rearWingBodyM?: [number, number, number];
+  floorFrontBodyM?: [number, number, number];
+  diffuserBodyM?: [number, number, number];
+  dragBodyM?: [number, number, number];
+  sideForceBodyM?: [number, number, number];
+}
+
+export interface AeroDragAreaSpec {
+  /** If supplied, these sum to the baseline body/installation CdA instead of baseDragAreaCdA. */
+  bodyCdA?: number;
+  exposedWheelsCdA?: number;
+  coolingCdA?: number;
+}
+
 export interface AeroSpec {
-  baseDragAreaCdA: number; // m^2 at zero wing
-  baseLiftCoeffClA: number; // m^2 negative = downforce
+  /** Legacy baseline total drag coefficient area in m² when dragAreas is absent. */
+  baseDragAreaCdA: number;
+  /** Positive effective coefficient area (C × A, m²) for baseline downforce. */
+  baseLiftCoeffClA: number;
+  /** Effective coefficient-area slope (m²/degree) at the configured wing angle. */
   frontWingClPerDeg: number;
   rearWingClPerDeg: number;
   wingCdPerDeg: number;
@@ -177,16 +206,82 @@ export interface AeroSpec {
     optimalRideHeightMm: number;
     stallRideHeightMm: number;
     sensitivitySlope: number;
-    porpoisingTendency: number; // 0..1
+    /** Retained for old configuration compatibility; no artificial porpoising force is generated. */
+    porpoisingTendency: number;
+    /** Optional vehicle-specific measured or explicitly provisional 2D ride-height map. */
+    rideHeightMap?: AeroRideHeightMap;
   };
-  blownDiffuserFactor: number; // 0..1 (2010-2013 off/on-throttle floor seal)
+  blownDiffuserFactor: number;
   activeAeroMode: 'none' | 'drs' | 'xz_active';
-  drsDragReduction: number; // fraction e.g. 0.24
-  drsRearDownforceReduction: number; // fraction e.g. 0.35
-  xModeDragReduction: number; // 2026 active front+rear X-mode
+  drsDragReduction: number;
+  drsRearDownforceReduction: number;
+  xModeDragReduction: number;
   xModeDownforceReduction: number;
-  aeroBalanceBaseFrontPct: number; // e.g. 44%
-  dirtyAirSensitivity: number; // 0..1
+  aeroBalanceBaseFrontPct: number;
+  dirtyAirSensitivity: number;
+  /** Optional split of baseline drag area; absent means the legacy baseline remains unresolved. */
+  dragAreas?: AeroDragAreaSpec;
+  /** Optional centres of pressure relative to the sprung-mass CG. */
+  centersOfPressure?: AeroCenterOfPressureSpec;
+  /** Reference area (m²) and finite-wing induced-drag parameters. */
+  referenceAreaM2?: number;
+  effectiveAspectRatio?: number;
+  oswaldEfficiency?: number;
+  /** Optional side-force coefficient area (m²); fallback is provisional and documented. */
+  sideForceAreaM2?: number;
+}
+
+export interface AeroEnvironment {
+  airDensityKgM3: number;
+  /** Wind velocity in world axes, m/s, using the same +X/+Y/+Z convention as the chassis. */
+  windVelocityWorldMps: [number, number, number];
+}
+
+export interface AeroCenterOfPressureTelemetry {
+  frontWingBodyM: [number, number, number];
+  rearWingBodyM: [number, number, number];
+  floorFrontBodyM: [number, number, number];
+  diffuserBodyM: [number, number, number];
+  dragBodyM: [number, number, number];
+  sideForceBodyM: [number, number, number];
+}
+
+export interface AeroTelemetry {
+  dynamicPressurePa: number;
+  relativeAirSpeedMps: number;
+  relativeAirVelocityBodyMps: [number, number, number];
+  downforceFrontN: number;
+  downforceRearN: number;
+  totalDownforceN: number;
+  frontWingDownforceN: number;
+  rearWingDownforceN: number;
+  bodyFrontDownforceN: number;
+  bodyRearDownforceN: number;
+  floorFrontDownforceN: number;
+  floorRearDownforceN: number;
+  dragN: number;
+  dragAreaCdA: number;
+  bodyDragN: number;
+  exposedWheelDragN: number;
+  coolingDragN: number;
+  wingDragN: number;
+  inducedDragN: number;
+  sideForceN: number;
+  aeroBalanceFrontPct: number;
+  frontRideHeightMm: number;
+  rearRideHeightMm: number;
+  floorPerformanceFront: number;
+  floorPerformanceRear: number;
+  drsDeployment: number;
+  activeAeroDeployment: number;
+  dirtyAirIntensity: number;
+  dirtyAirFrontLoss: number;
+  dirtyAirRearLoss: number;
+  wakeDragReductionN: number;
+  pitchMomentNm: number;
+  rollMomentNm: number;
+  yawMomentNm: number;
+  centersOfPressure: AeroCenterOfPressureTelemetry;
 }
 
 export interface ChassisSpec {
@@ -278,6 +373,8 @@ export interface DrsZoneDef {
 }
 
 export interface TrackSpec {
+  /** Physical atmosphere for the session; visuals/weather alone do not set aero conditions. */
+  aeroEnvironment?: AeroEnvironment;
   id: string;
   name: string;
   country: string;
@@ -380,7 +477,8 @@ export interface CarPhysicsSnapshot {
   pitLimiterActive: boolean;
   tcActive: boolean;
   absActive: boolean;
-  // Aero
+  // Aero: top-level legacy values remain available; component diagnostics are authoritative here.
+  aero: AeroTelemetry;
   downforceN: number;
   dragN: number;
   aeroBalanceFrontPct: number;
