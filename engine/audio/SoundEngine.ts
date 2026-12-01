@@ -401,6 +401,7 @@ export class SoundEngine {
       maxRpm: pt.maxRpm,
       throttle: snapshot.throttleApplied,
       previousThrottle: this.previousThrottle,
+      cylinders: pt.cylinders,
     });
     const frequencies = calculateEngineFrequencies(
       snapshot.rpm,
