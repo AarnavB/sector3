@@ -316,3 +316,18 @@ Outstanding items include surveyed circuit geometry and licensing provenance; co
 - A non-kerbed road edge is now treated as runoff/off-track immediately outside the road boundary rather than as an unmarked legal kerb strip.
 - Directed line crossings also verify the projected longitudinal neighbourhood to reduce branch ambiguity at nearby self-crossings.
 - Added `npm run test:track` as a standalone script and chained it into `npm run test:physics`.
+
+
+---
+
+## Stage 5 continuation update — pit lane and surface/collision hooks
+
+**Updated:** 2026-12-01
+
+- Added a separate canonical pit-lane spatial index and query. Its returned surface frame is consumed by wheel-contact normal evaluation; its renderer draws a matching road ribbon from the same pit centreline and cross-section data.
+- Pit-lane query results include independent pit distance and lateral offset. Canonical pit-lane speed limit is passed into the powertrain limiter instead of assuming 80 km/h.
+- DRS, DRS detection, sector and start/finish events are suppressed while the vehicle is on the separate pit surface.
+- Actual pit entry/exit connector geometry, pit boxes and continuous progress mapping are not present yet. Connector IDs alone do not make the pit lane a connected driveable route.
+- Calibrated surface material friction caps and rolling-resistance coefficients can now feed the Pacejka evaluator. Only `reference-calibrated` material definitions are applied; current provisional catalogue surfaces remain unvalidated and have no such coefficients. Low and zero friction caps are respected.
+- Canonical obstacle segments can be indexed, collision-tested as oriented boxes against a chassis proxy, resolved through rigid-body impulses and rendered from the same source endpoints/dimensions. This is not full vehicle collision geometry or continuous collision detection.
+- New pit-lane and surface regression assertions were added. **No tests were executed** in this workflow. The current Vercel result is a deployment build-rate-limit failure, not a successful deployment or a confirmed TypeScript failure. Local typecheck/build/browser verification remain outstanding.
