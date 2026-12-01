@@ -214,14 +214,14 @@ The next implementation increment should begin with a tested runtime geometry/qu
 - Added geometric forward-line crossing queries with within-step crossing interpolation and road-width gating.
 - Sector and start/finish timing now use directed crossings. DRS detection points are checked as directed crossings and no longer use the previous broad fraction tolerance.
 - Lap validity now uses the four wheel contact-position projections. The current provisional rule invalidates only when all four tyre projections are beyond the legal road/kerb envelope; it does not treat chassis overhang alone as a violation.
-- The HUD minimap now outlines the road from the same sampled left/right cross-section offsets rather than drawing only a centreline stroke.
+- The HUD minimap now outlines the road from the same sampled left/right cross-section offsets, and draws sector lines, start/finish and DRS segments using the circuit's fraction metadata.
 
 ### Collision work completed, with explicit limits
 
 - Added a generic static-contact impulse solver. It accounts for relative contact-point velocity, normal impulse, Coulomb-limited tangential impulse, the world-space inverse inertia transform, and angular impulse from `r × J`.
 - Residual overlap is resolved by bounded positional correction; that correction is not used as the primary collision response.
 - Replaced the prior CG teleport/reflection boundary clamp with a provisional single-contact barrier proxy.
-- The legacy renderer and proxy now share `TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M = 14.5` metres. The proxy uses a 0.95 m half-width contact radius and provisional restitution/friction values.
+- The legacy renderer and proxy now share `TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M = 14.5` metres. The proxy uses an oriented 0.95 m half-width × 2.8 m half-length body support rectangle, a local contact-height offset, and the legacy 1.1 m / 1.45 m wall-height range by venue theme. Restitution and friction remain provisional.
 
 **This is not yet a full physical circuit obstacle implementation.** The source data still has no per-layout barrier segments, barrier height, obstacle categories/material definitions, tyre-barrier deformation, wheel/body proxy shapes or swept contact geometry. The proxy follows the existing generic wall strip and must not be described as verified barrier geometry or full-body collision fidelity.
 
@@ -229,7 +229,7 @@ The next implementation increment should begin with a tested runtime geometry/qu
 
 - `engine/physics/__tests__/trackSpatial.test.ts`: closed-loop frame orthogonality, nearest-segment projection, signed lateral offset, arc-length lookup/wrap, surface classification, far-off-track queries and directed line-crossing direction/time.
 - `engine/physics/__tests__/trackCollision.test.ts`: shared legacy barrier envelope, impulse direction, friction, off-axis angular response, separating contacts, bounded correction and kinetic-energy check.
-- Both tests are included in `npm run test:physics`.
+- Both tests are exposed through `npm run test:track` and included in `npm run test:physics`. The spatial suite also checks start/finish seam crossings, duplicate suppression, and that an edge without a kerb is not silently treated as legal asphalt.
 
 The test files were added, but **they have not been executed** in this connected GitHub-only environment. No result is claimed as passing.
 
@@ -248,3 +248,12 @@ The test files were added, but **they have not been executed** in this connected
 ### Validation limitations
 
 The GitHub connector can read and commit source files but does not expose a local Node.js runtime or browser session here. The repository could not be cloned from the execution container because outbound GitHub DNS/network access is unavailable. Therefore `npm run typecheck`, `npm run test:physics`, `npm run test:graphics`, `npm run test:audio`, `npm run build`, Vercel deployment verification and all live driving/collision scenarios remain **not run**. No GitHub Actions pass or browser result is being inferred from source commits.
+
+
+### Final consistency pass (source-reviewed, not executed)
+
+- The collision proxy now uses an oriented rectangular body support extent rather than a circular half-width radius, and only resolves contact when its representative body-side point lies within the visible wall's vertical interval. This still does not provide wheel, wing, full convex-hull or swept collision coverage.
+- Minimap overlays now include start/finish, sector lines and DRS paths in addition to road boundaries, traffic and player position.
+- Surface lookup now marks a road edge without a configured kerb as off-track immediately outside the road edge; the runoff label determines the material instead of an implicit extra 1.35 m legal asphalt strip.
+- The line-crossing helper validates the crossing point's projected longitudinal neighbourhood to help disambiguate nearby track branches.
+- A standalone `npm run test:track` script now runs the spatial and collision suites; `npm run test:physics` calls that script before the existing rigid-body, wheel/suspension, verification and aero tests.
