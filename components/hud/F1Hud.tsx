@@ -111,12 +111,14 @@ export const F1Hud: React.FC<F1HudProps> = ({
         return `${idx === 0 ? 'M' : 'L'}${sx.toFixed(1)},${sy.toFixed(1)}`;
       })
       .join(' ') + ' Z';
-    const leftEdge = mapSamples.map((p) =>
-      toSvg(p.x - p.nx * p.width * 0.5, p.z - p.nz * p.width * 0.5)
-    );
-    const rightEdge = mapSamples.map((p) =>
-      toSvg(p.x + p.nx * p.width * 0.5, p.z + p.nz * p.width * 0.5)
-    ).reverse();
+    const leftEdge = mapSamples.map((p) => {
+      const leftWidth = p.leftWidthM ?? p.width * 0.5;
+      return toSvg(p.x - p.nx * leftWidth, p.z - p.nz * leftWidth);
+    });
+    const rightEdge = mapSamples.map((p) => {
+      const rightWidth = p.rightWidthM ?? p.width * 0.5;
+      return toSvg(p.x + p.nx * rightWidth, p.z + p.nz * rightWidth);
+    }).reverse();
     const roadOutline = [...leftEdge, ...rightEdge]
       .map(([sx, sy], idx) =>
         `${idx === 0 ? 'M' : 'L'}${sx.toFixed(1)},${sy.toFixed(1)}`
@@ -129,14 +131,15 @@ export const F1Hud: React.FC<F1HudProps> = ({
     };
     const lineAtFraction = (fraction: number) => {
       const p = sampleAtFraction(fraction);
-      const halfWidth = p.width * 0.5;
+      const leftWidth = p.leftWidthM ?? p.width * 0.5;
+      const rightWidth = p.rightWidthM ?? p.width * 0.5;
       const a = toSvg(
-        p.x - p.nx * halfWidth,
-        p.z - p.nz * halfWidth
+        p.x - p.nx * leftWidth,
+        p.z - p.nz * leftWidth
       );
       const b = toSvg(
-        p.x + p.nx * halfWidth,
-        p.z + p.nz * halfWidth
+        p.x + p.nx * rightWidth,
+        p.z + p.nz * rightWidth
       );
       return { x1: a[0], y1: a[1], x2: b[0], y2: b[1] };
     };
