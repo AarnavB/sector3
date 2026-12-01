@@ -31,6 +31,8 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
     [weather, graphics.renderRubberMarbles]
   );
 
+  useEffect(() => () => asphaltTex?.dispose(), [asphaltTex]);
+
   // Build solid, properly-wound road, white edge lines, kerbs, runoff, embankment skirts, barriers, and racing line
   const { geometries, minTrackY } = useMemo(() => {
     if (isSkidpad || samples.length < 10) return { geometries: null, minTrackY: 0 };
