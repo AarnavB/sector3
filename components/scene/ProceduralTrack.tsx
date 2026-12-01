@@ -90,12 +90,16 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
 
     for (let i = 0; i <= n; i++) {
       const p = samples[i % n];
-      const hw = p.width * 0.5;
+      const fallbackHalfWidth = p.width * 0.5;
+      const leftW = p.leftWidthM ?? fallbackHalfWidth;
+      const rightW = p.rightWidthM ?? fallbackHalfWidth;
+      const outerLeftW = leftW + TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M;
+      const outerRightW = rightW + TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M;
       const vCoord = i / 4;
 
-      // 1. Road asphalt ribbon (counter-clockwise winding when viewed from +Y: b, b+2, b+1)
-      roadPos.push(p.x - p.nx * hw, p.y - p.ny * hw + 0.02, p.z - p.nz * hw);
-      roadPos.push(p.x + p.nx * hw, p.y + p.ny * hw + 0.02, p.z + p.nz * hw);
+      // 1. Road asphalt ribbon from the canonical asymmetric cross-section.
+      roadPos.push(p.x - p.nx * leftW, p.y - p.ny * leftW + 0.02, p.z - p.nz * leftW);
+      roadPos.push(p.x + p.nx * rightW, p.y + p.ny * rightW + 0.02, p.z + p.nz * rightW);
       roadNorm.push(p.ux, p.uy, p.uz, p.ux, p.uy, p.uz);
       roadUv.push(0, vCoord, 1, vCoord);
 
@@ -105,12 +109,12 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       }
       roadVertCount += 2;
 
-      // 2. White track-limit edge lines (0.2m wide on each edge)
+      // 2. White track-limit edge lines (0.2m wide on each edge).
       const ew = 0.2;
-      edgePos.push(p.x - p.nx * hw, p.y - p.ny * hw + 0.032, p.z - p.nz * hw);
-      edgePos.push(p.x - p.nx * (hw - ew), p.y - p.ny * (hw - ew) + 0.032, p.z - p.nz * (hw - ew));
-      edgePos.push(p.x + p.nx * (hw - ew), p.y + p.ny * (hw - ew) + 0.032, p.z + p.nz * (hw - ew));
-      edgePos.push(p.x + p.nx * hw, p.y + p.ny * hw + 0.032, p.z + p.nz * hw);
+      edgePos.push(p.x - p.nx * leftW, p.y - p.ny * leftW + 0.032, p.z - p.nz * leftW);
+      edgePos.push(p.x - p.nx * (leftW - ew), p.y - p.ny * (leftW - ew) + 0.032, p.z - p.nz * (leftW - ew));
+      edgePos.push(p.x + p.nx * (rightW - ew), p.y + p.ny * (rightW - ew) + 0.032, p.z + p.nz * (rightW - ew));
+      edgePos.push(p.x + p.nx * rightW, p.y + p.ny * rightW + 0.032, p.z + p.nz * rightW);
       if (i < n) {
         const b = edgeVertCount;
         edgeIdx.push(b, b + 4, b + 1, b + 1, b + 4, b + 5);
@@ -118,15 +122,13 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       }
       edgeVertCount += 4;
 
-      // 3. Runoff aprons left & right (solid shoulder out to barrier)
-      const outerW = hw + TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M;
+      // 3. Runoff aprons on each side follow their own road-edge width.
       const cL = getRunoffColor(p.runoffLeft);
       const cR = getRunoffColor(p.runoffRight);
-
-      runoffPos.push(p.x - p.nx * outerW, p.y - 0.02, p.z - p.nz * outerW);
-      runoffPos.push(p.x - p.nx * hw, p.y - p.ny * hw, p.z - p.nz * hw);
-      runoffPos.push(p.x + p.nx * hw, p.y + p.ny * hw, p.z + p.nz * hw);
-      runoffPos.push(p.x + p.nx * outerW, p.y - 0.02, p.z + p.nz * outerW);
+      runoffPos.push(p.x - p.nx * outerLeftW, p.y - 0.02, p.z - p.nz * outerLeftW);
+      runoffPos.push(p.x - p.nx * leftW, p.y - p.ny * leftW, p.z - p.nz * leftW);
+      runoffPos.push(p.x + p.nx * rightW, p.y + p.ny * rightW, p.z + p.nz * rightW);
+      runoffPos.push(p.x + p.nx * outerRightW, p.y - 0.02, p.z + p.nz * outerRightW);
       runoffCol.push(cL.r, cL.g, cL.b, cL.r, cL.g, cL.b, cR.r, cR.g, cR.b, cR.r, cR.g, cR.b);
 
       if (i < n) {
@@ -136,12 +138,13 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       }
       runoffVertCount += 4;
 
-      // 4. Solid terrain embankment skirts connecting outerW down to baseTerrainY
-      const skirtOut = outerW + 24;
-      skirtPos.push(p.x - p.nx * skirtOut, baseTerrainY, p.z - p.nz * skirtOut);
-      skirtPos.push(p.x - p.nx * outerW, p.y - 0.02, p.z - p.nz * outerW);
-      skirtPos.push(p.x + p.nx * outerW, p.y - 0.02, p.z + p.nz * outerW);
-      skirtPos.push(p.x + p.nx * skirtOut, baseTerrainY, p.z + p.nz * skirtOut);
+      // 4. Terrain skirts follow the matching left/right runoff extents.
+      const skirtOutLeft = outerLeftW + 24;
+      const skirtOutRight = outerRightW + 24;
+      skirtPos.push(p.x - p.nx * skirtOutLeft, baseTerrainY, p.z - p.nz * skirtOutLeft);
+      skirtPos.push(p.x - p.nx * outerLeftW, p.y - 0.02, p.z - p.nz * outerLeftW);
+      skirtPos.push(p.x + p.nx * outerRightW, p.y - 0.02, p.z + p.nz * outerRightW);
+      skirtPos.push(p.x + p.nx * skirtOutRight, baseTerrainY, p.z + p.nz * skirtOutRight);
       skirtCol.push(
         skirtColor.r, skirtColor.g, skirtColor.b,
         cL.r, cL.g, cL.b,
@@ -155,38 +158,40 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       }
       skirtVertCount += 4;
 
-      // 5. Raised 3D Painted Kerbs (red/white alternating)
+      // 5. Raised kerb strips follow their own side-specific road widths.
       const isRed = i % 2 === 0;
       const kc = isRed ? [0.88, 0.07, 0.05] : [0.96, 0.96, 0.96];
       if (p.kerbLeft && i < n) {
         const pNext = samples[(i + 1) % n];
-        const hwN = pNext.width * 0.5;
+        const nextLeftW = pNext.leftWidthM ?? pNext.width * 0.5;
         const kw = 1.35;
         const b = kerbVertCount;
-        kerbPos.push(p.x - p.nx * (hw + kw), p.y - p.ny * hw + 0.045, p.z - p.nz * (hw + kw));
-        kerbPos.push(p.x - p.nx * hw, p.y - p.ny * hw + 0.025, p.z - p.nz * hw);
-        kerbPos.push(pNext.x - pNext.nx * (hwN + kw), pNext.y - pNext.ny * hwN + 0.045, pNext.z - pNext.nz * (hwN + kw));
-        kerbPos.push(pNext.x - pNext.nx * hwN, pNext.y - pNext.ny * hwN + 0.025, pNext.z - pNext.nz * hwN);
+        kerbPos.push(p.x - p.nx * (leftW + kw), p.y - p.ny * leftW + 0.045, p.z - p.nz * (leftW + kw));
+        kerbPos.push(p.x - p.nx * leftW, p.y - p.ny * leftW + 0.025, p.z - p.nz * leftW);
+        kerbPos.push(pNext.x - pNext.nx * (nextLeftW + kw), pNext.y - pNext.ny * nextLeftW + 0.045, pNext.z - pNext.nz * (nextLeftW + kw));
+        kerbPos.push(pNext.x - pNext.nx * nextLeftW, pNext.y - pNext.ny * nextLeftW + 0.025, pNext.z - pNext.nz * nextLeftW);
         for (let k = 0; k < 4; k++) kerbCol.push(kc[0], kc[1], kc[2]);
         kerbIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
         kerbVertCount += 4;
       }
       if (p.kerbRight && i < n) {
         const pNext = samples[(i + 1) % n];
-        const hwN = pNext.width * 0.5;
+        const nextRightW = pNext.rightWidthM ?? pNext.width * 0.5;
         const kw = 1.35;
         const b = kerbVertCount;
-        kerbPos.push(p.x + p.nx * hw, p.y + p.ny * hw + 0.025, p.z + p.nz * hw);
-        kerbPos.push(p.x + p.nx * (hw + kw), p.y + p.ny * hw + 0.045, p.z + p.nz * (hw + kw));
-        kerbPos.push(pNext.x + pNext.nx * hwN, pNext.y + pNext.ny * hwN + 0.025, pNext.z + pNext.nz * hwN);
-        kerbPos.push(pNext.x + pNext.nx * (hwN + kw), pNext.y + pNext.ny * hwN + 0.045, pNext.z + pNext.nz * (hwN + kw));
+        kerbPos.push(p.x + p.nx * rightW, p.y + p.ny * rightW + 0.025, p.z + p.nz * rightW);
+        kerbPos.push(p.x + p.nx * (rightW + kw), p.y + p.ny * rightW + 0.045, p.z + p.nz * (rightW + kw));
+        kerbPos.push(pNext.x + pNext.nx * nextRightW, pNext.y + pNext.ny * nextRightW + 0.025, pNext.z + pNext.nz * nextRightW);
+        kerbPos.push(pNext.x + pNext.nx * (nextRightW + kw), pNext.y + pNext.ny * nextRightW + 0.045, pNext.z + pNext.nz * (nextRightW + kw));
         for (let k = 0; k < 4; k++) kerbCol.push(kc[0], kc[1], kc[2]);
         kerbIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
         kerbVertCount += 4;
       }
 
-      // 6. Trackside Barriers (Armco / TECPRO)
-      const wallOffset = outerW;
+      // 6. Legacy continuous wall strips share the same left/right offsets
+      // as the apron, but their placement is not per-circuit surveyed geometry.
+      const wallOffsetLeft = outerLeftW;
+      const wallOffsetRight = outerRightW;
       const wallH = isStreet ? 1.45 : 1.1;
       const isRedBlock = i % 6 < 3;
       const wc = isStreet
@@ -194,10 +199,10 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
           ? [0.85, 0.12, 0.1]
           : [0.9, 0.92, 0.95]
         : [0.68, 0.72, 0.78];
-      wallPos.push(p.x - p.nx * wallOffset, p.y - 0.05, p.z - p.nz * wallOffset);
-      wallPos.push(p.x - p.nx * wallOffset, p.y + wallH, p.z - p.nz * wallOffset);
-      wallPos.push(p.x + p.nx * wallOffset, p.y - 0.05, p.z + p.nz * wallOffset);
-      wallPos.push(p.x + p.nx * wallOffset, p.y + wallH, p.z + p.nz * wallOffset);
+      wallPos.push(p.x - p.nx * wallOffsetLeft, p.y - 0.05, p.z - p.nz * wallOffsetLeft);
+      wallPos.push(p.x - p.nx * wallOffsetLeft, p.y + wallH, p.z - p.nz * wallOffsetLeft);
+      wallPos.push(p.x + p.nx * wallOffsetRight, p.y - 0.05, p.z + p.nz * wallOffsetRight);
+      wallPos.push(p.x + p.nx * wallOffsetRight, p.y + wallH, p.z + p.nz * wallOffsetRight);
       for (let k = 0; k < 4; k++) wallCol.push(wc[0], wc[1], wc[2]);
       if (i < n) {
         const b = wallVertCount;
