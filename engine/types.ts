@@ -568,6 +568,9 @@ export interface TrackSamplePoint {
   uy: number;
   uz: number;
   width: number;
+  /** Optional asymmetric cross-section widths; fall back to width / 2 for legacy tracks. */
+  leftWidthM?: number;
+  rightWidthM?: number;
   bankingRad: number;
   curvature: number;
   kerbLeft: boolean;
