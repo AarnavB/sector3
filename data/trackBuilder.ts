@@ -20,6 +20,7 @@ export interface CompactCircuitBlueprint {
   city: string;
   category: 'modern' | 'classic' | 'test';
   calendarRound?: number;
+  /** Published reference lap length used to scale a provisional plan-view blueprint; not proof of geometric accuracy. */
   officialLengthM: number;
   lapsDefault: number;
   defaultTimeOfDay: TimeOfDay;
@@ -34,8 +35,9 @@ export interface CompactCircuitBlueprint {
 }
 
 /**
- * Compiles a real-world sequence of straights & corners into a seamlessly closed
- * 3D Catmull-Rom TrackSpec scaled to official FIA circuit length.
+ * Compiles a hand-authored compact sequence of straights and turns into a
+ * provisional Catmull-Rom circuit reconstruction. Position closure and
+ * plan-view scaling do not make the result a surveyed or FIA-verified layout.
  */
 export function compileCircuit(bp: CompactCircuitBlueprint): TrackSpec {
   const baseWidth = bp.defaultWidth ?? 13.5;
