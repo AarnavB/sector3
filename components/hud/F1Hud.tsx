@@ -12,7 +12,7 @@ import {
   VolumeX,
   Wrench,
 } from 'lucide-react';
-import { getPitLaneRouteCentreline } from '@/engine/physics/pitLaneGeometry';
+import { getPitLaneRouteCentreline, getPitBoxWorldPose } from '@/engine/physics/pitLaneGeometry';
 import {
   CameraMode,
   CarPhysicsSnapshot,
@@ -188,7 +188,12 @@ export const F1Hud: React.FC<F1HudProps> = ({
           return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
         }).join(' ')
       : null;
-    return { d: centerPath, roadOutline, toSvg, sectorMarkers, startFinish, drsPaths, pitLanePath };
+    const pitBoxMarkers = pitLane?.pitBoxes.map((box) => {
+      const pose = getPitBoxWorldPose(pitLane, box);
+      const [x, y] = toSvg(pose.center.x, pose.center.z);
+      return { id: box.id, x, y };
+    }) ?? [];
+    return { d: centerPath, roadOutline, toSvg, sectorMarkers, startFinish, drsPaths, pitLanePath, pitBoxMarkers };
   }, [trackSpec]);
 
   const rpmFrac = snapshot
@@ -216,6 +221,11 @@ export const F1Hud: React.FC<F1HudProps> = ({
             {snapshot?.pitLimiterActive && (
               <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-black">
                 PIT LIMITER {Math.round(trackSpec.canonicalLayout?.pitLane?.speedLimitKph ?? trackSpec.pitSpeedLimitKph)}
+              </span>
+            )}
+            {snapshot?.inPitBox && (
+              <span className="rounded bg-yellow-300 px-1.5 py-0.5 text-[10px] font-bold text-black">
+                PIT BOX
               </span>
             )}
           </div>
@@ -388,6 +398,17 @@ export const F1Hud: React.FC<F1HudProps> = ({
                       strokeLinecap="round"
                     />
                   )}
+                  {minimapPath.pitBoxMarkers.map((marker) => (
+                    <circle
+                      key={marker.id}
+                      cx={marker.x}
+                      cy={marker.y}
+                      r="1.8"
+                      fill="#fbbf24"
+                      stroke="#111827"
+                      strokeWidth="0.7"
+                    />
+                  ))}
                   <path
                     d={minimapPath.d}
                     fill="none"

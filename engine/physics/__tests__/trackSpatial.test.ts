@@ -269,7 +269,15 @@ function runTrackSpatialTests(): void {
           },
         ],
       },
-      pitBoxIds: [],
+      pitBoxIds: ['test-pit-box-01'],
+      pitBoxes: [{
+        id: 'test-pit-box-01',
+        distanceFraction: 0.5,
+        lateralOffsetM: 0,
+        lengthM: 6,
+        widthM: 4,
+        headingOffsetRad: 0,
+      }],
       speedLimitKph: 80,
     },
   };
@@ -299,6 +307,11 @@ function runTrackSpatialTests(): void {
   const pitQuery = pitIndex.query(-15, 40, undefined, 0);
   assert(pitQuery.inPitLane && !pitQuery.offTrack,
     'canonical pit-lane geometry classifies its road independently of main-track lateral offsets');
+  assert(pitQuery.pitBoxId === 'test-pit-box-01',
+    'pit-lane spatial query reports occupancy in the authored pit-box rectangle');
+  const outsideBox = pitIndex.query(-19, 40, undefined, 0);
+  assert(outsideBox.inPitLane && outsideBox.pitBoxId === undefined,
+    'pit-box occupancy is bounded by the authored rectangle rather than the whole pit lane');
   assert((pitQuery.pitLaneDistanceAlongM ?? -1) > 15,
     'pit-route distance includes the approach connector before the pit-lane centreline');
   assert((pitQuery.pitLaneProgressFraction ?? 0) > 0 && (pitQuery.pitLaneProgressFraction ?? 1) < 1,

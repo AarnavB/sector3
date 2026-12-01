@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { createAsphaltTexture } from '@/engine/graphics/presets';
 import { AssistSettings, GraphicsSettings, TrackSpec, WeatherCondition } from '@/engine/types';
 import { TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M } from '@/engine/physics/trackSpatial';
-import { getPitLaneRouteCentreline } from '@/engine/physics/pitLaneGeometry';
+import { getPitLaneRouteCentreline, getPitBoxWorldPose } from '@/engine/physics/pitLaneGeometry';
 
 interface ProceduralTrackProps {
   track: TrackSpec;
@@ -378,6 +378,37 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
     return geometry;
   }, [track.canonicalLayout?.pitLane]);
 
+  const pitBoxGeometry = useMemo(() => {
+    const pitLane = track.canonicalLayout?.pitLane;
+    if (!pitLane?.pitBoxes.length) return null;
+    const positions: number[] = [];
+    for (const box of pitLane.pitBoxes) {
+      const pose = getPitBoxWorldPose(pitLane, box);
+      const corner = (longitudinal: number, lateral: number) => ({
+        x: pose.center.x + pose.forward.x * longitudinal + pose.right.x * lateral + pose.normal.x * 0.012,
+        y: pose.center.y + pose.forward.y * longitudinal + pose.right.y * lateral + pose.normal.y * 0.012,
+        z: pose.center.z + pose.forward.z * longitudinal + pose.right.z * lateral + pose.normal.z * 0.012,
+      });
+      const halfLength = box.lengthM * 0.5;
+      const halfWidth = box.widthM * 0.5;
+      const corners = [
+        corner(-halfLength, -halfWidth),
+        corner(halfLength, -halfWidth),
+        corner(halfLength, halfWidth),
+        corner(-halfLength, halfWidth),
+      ];
+      for (let i = 0; i < 4; i++) {
+        const a = corners[i];
+        const b = corners[(i + 1) % 4];
+        positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.computeBoundingSphere();
+    return geometry;
+  }, [track.canonicalLayout?.pitLane]);
+
   // Dispose derived GPU buffers when a layout or its geometry changes and when
   // the track component unmounts. Source TrackSpec/canonical data remains immutable.
   useEffect(() => {
@@ -386,8 +417,9 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
         Object.values(geometries).forEach((geometry) => geometry.dispose());
       }
       pitLaneGeometry?.dispose();
+      pitBoxGeometry?.dispose();
     };
-  }, [geometries, pitLaneGeometry]);
+  }, [geometries, pitLaneGeometry, pitBoxGeometry]);
 
   // Richer Scenery: Grandstands, Floodlights, Trees (trunk + canopy), City Towers, Mountains
   const scenery = useMemo(() => {
@@ -553,6 +585,11 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
                 side={THREE.DoubleSide}
               />
             </mesh>
+          )}
+          {pitBoxGeometry && (
+            <lineSegments geometry={pitBoxGeometry}>
+              <lineBasicMaterial color="#fbbf24" transparent opacity={0.95} />
+            </lineSegments>
           )}
 
 

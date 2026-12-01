@@ -500,6 +500,19 @@ export interface TrackPitLaneConnector {
   mainTrackLateralOffsetM: number;
 }
 
+export interface TrackPitBoxDefinition {
+  id: string;
+  /** Normalised arc-length position along the pit-lane centreline (not the connectors). */
+  distanceFraction: number;
+  /** Signed offset from the pit-lane centreline; positive is right of pit-lane travel. */
+  lateralOffsetM: number;
+  /** Box dimensions along / across the pit-lane direction. */
+  lengthM: number;
+  widthM: number;
+  /** Heading adjustment relative to the local pit-lane tangent. */
+  headingOffsetRad: number;
+}
+
 export interface TrackPitLaneGeometry {
   id: string;
   centreline: TrackCanonicalCentrelinePoint[];
@@ -510,7 +523,9 @@ export interface TrackPitLaneGeometry {
   exitConnectorId: string;
   entryConnector: TrackPitLaneConnector;
   exitConnector: TrackPitLaneConnector;
+  /** Deprecated ID mirror retained for old pit-box catalogue integrations. */
   pitBoxIds: string[];
+  pitBoxes: TrackPitBoxDefinition[];
   speedLimitKph: number;
 }
 
@@ -687,6 +702,9 @@ export interface CarPhysicsSnapshot {
   bestSectorTimesS: [number | null, number | null, number | null];
   offTrack: boolean;
   inPitLane: boolean;
+  /** True while the chassis reference point occupies an authored pit-box rectangle. */
+  inPitBox?: boolean;
+  pitBoxId?: string;
   lapValid: boolean;
   // FFB & Audio signals
   ffbTorqueNormalized: number; // -1..1
