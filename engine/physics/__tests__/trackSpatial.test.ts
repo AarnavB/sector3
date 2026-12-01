@@ -40,6 +40,14 @@ function runTrackSpatialTests(): void {
   const index = new TrackSpatialIndex(trackSpec);
   assert(index.samples.length >= 80, 'closed centreline should produce a valid sampled circuit');
   assert(index.totalLengthM > 300, '3D arc length should be finite and nontrivial');
+  let renderedPolylineLength = 0;
+  for (let i = 0; i < index.samples.length; i++) {
+    const a = index.samples[i];
+    const b = index.samples[(i + 1) % index.samples.length];
+    renderedPolylineLength += Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+  }
+  near(index.totalLengthM, renderedPolylineLength, 1e-6,
+    'track progress length equals the rendered sampled-polyline length');
 
   // Frames must remain orthonormal and must not flip along the closed loop.
   for (let i = 0; i < index.samples.length; i++) {
