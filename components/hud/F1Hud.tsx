@@ -152,8 +152,9 @@ export const F1Hud: React.FC<F1HudProps> = ({
       ? trackSpec.canonicalLayout.drsZones.map((zone) => ({
           zoneStartFrac: zone.zoneStartFraction,
           zoneEndFrac: zone.zoneEndFraction,
+          direction: zone.direction,
         }))
-      : trackSpec.drsZones;
+      : trackSpec.drsZones.map((zone) => ({ ...zone, direction: 'forward' as const }));
     const sectorMarkers = sectorFractions.map(lineAtFraction);
     const startFinish = lineAtFraction(startFinishFraction);
     const drsPaths = drsZoneFractions.map((zone) => {
@@ -161,11 +162,12 @@ export const F1Hud: React.FC<F1HudProps> = ({
       const end = Math.floor((((zone.zoneEndFrac % 1) + 1) % 1) * pts.length);
       const points: Array<[number, number]> = [];
       let index = start;
+      const step = zone.direction === 'reverse' ? -1 : 1;
       for (let count = 0; count < pts.length; count++) {
         const p = pts[index];
         points.push(toSvg(p.x, p.z));
         if (index === end) break;
-        index = (index + 1) % pts.length;
+        index = (index + step + pts.length) % pts.length;
       }
       return points.map(([x, y], idx) =>
         `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
@@ -204,7 +206,7 @@ export const F1Hud: React.FC<F1HudProps> = ({
             )}
             {snapshot?.pitLimiterActive && (
               <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-black">
-                PIT LIMITER 80
+                PIT LIMITER {Math.round(trackSpec.canonicalLayout?.pitLane?.speedLimitKph ?? trackSpec.pitSpeedLimitKph)}
               </span>
             )}
           </div>
