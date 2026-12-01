@@ -21,6 +21,10 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
 }) => {
   const isSkidpad = track.id === 'skidpad';
   const samples = track.sampledPoints ?? [];
+  const kerbProfilesById = useMemo(
+    () => new Map((track.canonicalLayout?.kerbProfiles ?? []).map((profile) => [profile.id, profile])),
+    [track.canonicalLayout]
+  );
 
   const asphaltTex = useMemo(
     () => createAsphaltTexture(weather === 'wet', graphics.renderRubberMarbles),
@@ -164,12 +168,8 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       if (p.kerbLeft && i < n) {
         const pNext = samples[(i + 1) % n];
         const nextLeftW = pNext.leftWidthM ?? pNext.width * 0.5;
-        const profile = track.canonicalLayout?.kerbProfiles.find(
-          (entry) => entry.id === p.kerbLeftProfileId
-        );
-        const nextProfile = track.canonicalLayout?.kerbProfiles.find(
-          (entry) => entry.id === pNext.kerbLeftProfileId
-        ) ?? profile;
+        const profile = kerbProfilesById.get(p.kerbLeftProfileId ?? '');
+        const nextProfile = kerbProfilesById.get(pNext.kerbLeftProfileId ?? '') ?? profile;
         const kw = profile?.widthM ?? 1.35;
         const nextKw = nextProfile?.widthM ?? kw;
         const innerH = profile?.innerHeightM ?? 0.025;
@@ -188,12 +188,8 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       if (p.kerbRight && i < n) {
         const pNext = samples[(i + 1) % n];
         const nextRightW = pNext.rightWidthM ?? pNext.width * 0.5;
-        const profile = track.canonicalLayout?.kerbProfiles.find(
-          (entry) => entry.id === p.kerbRightProfileId
-        );
-        const nextProfile = track.canonicalLayout?.kerbProfiles.find(
-          (entry) => entry.id === pNext.kerbRightProfileId
-        ) ?? profile;
+        const profile = kerbProfilesById.get(p.kerbRightProfileId ?? '');
+        const nextProfile = kerbProfilesById.get(pNext.kerbRightProfileId ?? '') ?? profile;
         const kw = profile?.widthM ?? 1.35;
         const nextKw = nextProfile?.widthM ?? kw;
         const innerH = profile?.innerHeightM ?? 0.025;
@@ -289,7 +285,7 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
         line: mkGeo(linePos, lineIdx, lineCol),
       },
     };
-  }, [isSkidpad, samples, track.theme, assists.racingLine]);
+  }, [isSkidpad, samples, track.theme, track.canonicalLayout, kerbProfilesById, assists.racingLine]);
 
   // Richer Scenery: Grandstands, Floodlights, Trees (trunk + canopy), City Towers, Mountains
   const scenery = useMemo(() => {
@@ -457,10 +453,46 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
             <meshStandardMaterial vertexColors roughness={0.55} side={THREE.DoubleSide} />
           </mesh>
 
-          {/* Barriers */}
-          <mesh geometry={geometries.walls} castShadow={graphics.shadowResolution >= 1024}>
-            <meshStandardMaterial vertexColors roughness={0.45} metalness={0.2} side={THREE.DoubleSide} />
-          </mesh>
+          {/* Legacy generic wall strip is shown only when the layout has no authored obstacles. */}
+          {(!track.canonicalLayout || track.canonicalLayout.obstacles.length === 0) && (
+            <mesh geometry={geometries.walls} castShadow={graphics.shadowResolution >= 1024}>
+              <meshStandardMaterial vertexColors roughness={0.45} metalness={0.2} side={THREE.DoubleSide} />
+            </mesh>
+          )}
+
+          {/* Canonical obstacle boxes use the same source endpoints/dimensions as physics collision. */}
+          {track.canonicalLayout?.obstacles.map((obstacle) => {
+            const dx = obstacle.end.x - obstacle.start.x;
+            const dz = obstacle.end.z - obstacle.start.z;
+            const length = Math.hypot(dx, dz);
+            const yaw = Math.atan2(dx, dz);
+            const color =
+              obstacle.kind === 'tyre-barrier' ? '#252a31' :
+              obstacle.kind === 'tecpro' ? '#e4e7eb' :
+              obstacle.kind === 'armco' ? '#8d98a4' :
+              obstacle.kind === 'pit-wall' ? '#454d58' :
+              obstacle.kind === 'concrete-wall' ? '#707780' : '#646d78';
+            return (
+              <mesh
+                key={obstacle.id}
+                position={[
+                  (obstacle.start.x + obstacle.end.x) * 0.5,
+                  (obstacle.start.y + obstacle.end.y) * 0.5 + obstacle.heightM * 0.5,
+                  (obstacle.start.z + obstacle.end.z) * 0.5,
+                ]}
+                rotation={[0, yaw, 0]}
+                castShadow={graphics.shadowResolution >= 1024}
+                receiveShadow
+              >
+                <boxGeometry args={[obstacle.thicknessM, obstacle.heightM, length]} />
+                <meshStandardMaterial
+                  color={color}
+                  roughness={obstacle.kind === 'armco' ? 0.32 : 0.72}
+                  metalness={obstacle.kind === 'armco' ? 0.72 : 0.12}
+                />
+              </mesh>
+            );
+          })}
 
           {/* Dynamic Racing Line */}
           {assists.racingLine !== 'off' && (
