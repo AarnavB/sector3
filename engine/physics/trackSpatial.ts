@@ -734,8 +734,11 @@ export class TrackSpatialIndex {
         ) / lateralLengthSq
       : 0;
 
-    const halfWidth = point.width * 0.5;
+    const leftWidthM = point.leftWidthM ?? point.width * 0.5;
+    const rightWidthM = point.rightWidthM ?? point.width * 0.5;
+    const sideWidthM = lateralOffsetM < 0 ? leftWidthM : rightWidthM;
     const absoluteLateral = Math.abs(lateralOffsetM);
+    const distanceBeyondRoadEdgeM = absoluteLateral - sideWidthM;
     const fraction = point.frac;
     const entry = this.spec.pitLaneEntryFrac;
     const exit = this.spec.pitLaneExitFrac;
@@ -744,8 +747,8 @@ export class TrackSpatialIndex {
       : fraction >= entry && fraction <= exit;
     const inPitLane =
       inPitWindow &&
-      lateralOffsetM > halfWidth + 1.2 &&
-      lateralOffsetM < halfWidth + 7.5;
+      lateralOffsetM > rightWidthM + 1.2 &&
+      lateralOffsetM < rightWidthM + 7.5;
 
     let surface: SurfaceType = 'asphalt';
     let offTrack = false;
@@ -753,9 +756,9 @@ export class TrackSpatialIndex {
 
     if (inPitLane) {
       surface = 'pit';
-    } else if (absoluteLateral <= halfWidth) {
+    } else if (lateralOffsetM >= -leftWidthM && lateralOffsetM <= rightWidthM) {
       surface = 'asphalt';
-    } else if (absoluteLateral <= halfWidth + 1.35) {
+    } else if (distanceBeyondRoadEdgeM <= 1.35) {
       const hasKerb = lateralOffsetM < 0 ? point.kerbLeft : point.kerbRight;
       if (hasKerb) {
         surface = 'kerb';
@@ -776,22 +779,22 @@ export class TrackSpatialIndex {
     // road: +20 mm; kerb: +25 to +45 mm above the road-edge reference;
     // runoff apron: linear edge-to-outer-height transition.
     const sideSign = lateralOffsetM < 0 ? -1 : 1;
-    const roadEdgeY = point.y + sideSign * halfWidth * point.ny;
+    const roadEdgeY = point.y + sideSign * sideWidthM * point.ny;
     let groundY: number;
 
     if (surface === 'kerb' && !offTrack) {
-      const kerbT = Math.max(0, Math.min(1, (absoluteLateral - halfWidth) / 1.35));
+      const kerbT = Math.max(0, Math.min(1, distanceBeyondRoadEdgeM / 1.35));
       const kerbTopOffsetM = lerp(0.025, 0.045, kerbT);
       groundY = roadEdgeY + kerbTopOffsetM;
       kerbBumpHeightM = kerbTopOffsetM - 0.02;
     } else if (surface === 'pit' || offTrack) {
       const runoffT = Math.max(
         0,
-        Math.min(1, (absoluteLateral - halfWidth) / TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M)
+        Math.min(1, distanceBeyondRoadEdgeM / TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M)
       );
       groundY = lerp(roadEdgeY, point.y - 0.02, runoffT);
     } else {
-      const roadLateral = Math.max(-halfWidth, Math.min(halfWidth, lateralOffsetM));
+      const roadLateral = Math.max(-leftWidthM, Math.min(rightWidthM, lateralOffsetM));
       groundY = point.y + roadLateral * point.ny + 0.02;
     }
 
@@ -877,8 +880,10 @@ export class TrackSpatialIndex {
           offsetZ * linePoint.nz
         ) / lateralLengthSq
       : 0;
-    const roadHalfWidth = linePoint.width * 0.5 + halfWidthToleranceM;
-    if (Math.abs(lateralOffsetM) > roadHalfWidth) return null;
+    const allowedLeftWidth = (linePoint.leftWidthM ?? linePoint.width * 0.5) + halfWidthToleranceM;
+    const allowedRightWidth = (linePoint.rightWidthM ?? linePoint.width * 0.5) + halfWidthToleranceM;
+    if (lateralOffsetM < -allowedLeftWidth || lateralOffsetM > allowedRightWidth) return null;
+    const roadHalfWidth = Math.max(allowedLeftWidth, allowedRightWidth);
 
     const wrappedDistance = ((distanceAlongTrackM % this.totalLengthM) + this.totalLengthM) % this.totalLengthM;
     // Reject a geometrically coincident pass on a different branch of a
