@@ -1,4 +1,5 @@
 import {
+  AeroEnvironment,
   AssistSettings,
   CarSetup,
   CarSpec,
@@ -23,6 +24,7 @@ export type WorkerInboundMessage =
   | { type: 'setSetup'; setup: CarSetup }
   | { type: 'setTrack'; trackSpec: TrackSpec; sessionMode: SessionMode }
   | { type: 'setWeather'; weather: WeatherCondition }
+  | { type: 'setAeroEnvironment'; environment: AeroEnvironment }
   | { type: 'setAssists'; assists: AssistSettings }
   | { type: 'inputs'; inputs: ControlInputs }
   | { type: 'reset'; startSpeedMps?: number }
@@ -110,6 +112,10 @@ self.onmessage = (event: MessageEvent<WorkerInboundMessage>) => {
     }
     case 'setWeather': {
       engine?.setWeather(msg.weather);
+      break;
+    }
+    case 'setAeroEnvironment': {
+      engine?.setAeroEnvironment(msg.environment);
       break;
     }
     case 'setAssists': {
