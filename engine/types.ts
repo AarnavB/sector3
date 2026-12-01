@@ -374,6 +374,18 @@ export interface DrsZoneDef {
   zoneEndFrac: number;
 }
 
+export interface TrackGeometryProvenance {
+  /** How the source geometry was obtained; do not infer this from venue metadata. */
+  method: 'surveyed' | 'open-geospatial' | 'official-reference' | 'manual-reconstruction' | 'synthetic-test' | 'custom-user';
+  /** Confidence in the physical geometry, not in the circuit name or advertised lap length. */
+  confidence: 'verified' | 'reconstructed' | 'provisional' | 'synthetic';
+  sourceName: string;
+  sourceUrl?: string;
+  licence?: string;
+  datasetVersion?: string;
+  notes: string;
+}
+
 export interface TrackSpec {
   /** Physical atmosphere for the session; visuals/weather alone do not set aero conditions. */
   aeroEnvironment?: AeroEnvironment;
@@ -395,6 +407,8 @@ export interface TrackSpec {
   pitSpeedLimitKph: number;
   lapRecordDisplay: string;
   nodes: TrackNode[];
+  /** Provenance and confidence for the authoring geometry; required for verified catalogue data. */
+  geometryProvenance?: TrackGeometryProvenance;
   sampledPoints?: TrackSamplePoint[];
 }
 
