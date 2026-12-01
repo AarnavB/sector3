@@ -46,6 +46,8 @@ export interface PowertrainStepInput {
   ersBoostRequested: boolean;
   shiftTimerS: number;
   pitLimiterActive: boolean;
+  /** Track/layout-specific pit lane speed limit; defaults to 80 km/h. */
+  pitSpeedLimitKph?: number;
 }
 
 export interface PowertrainStepOutput {
@@ -73,10 +75,14 @@ export function stepPowertrain(input: PowertrainStepInput): PowertrainStepOutput
     ratio = spec.gearbox.ratios[gearIdx - 1] * spec.gearbox.finalDrive;
   }
 
-  // Pit speed limiter (80 kph = 22.22 m/s)
+  // Pit speed limiter uses the selected layout's actual pit lane speed rule.
+  const pitSpeedLimitMps = Math.max(1, input.pitSpeedLimitKph ?? 80) / 3.6;
   let throttle = input.throttle;
-  if (input.pitLimiterActive && input.speedMps > 21.8) {
-    throttle = Math.min(throttle, clamp((22.22 - input.speedMps) * 1.5, 0, 1));
+  if (input.pitLimiterActive && input.speedMps > pitSpeedLimitMps - 0.42) {
+    throttle = Math.min(
+      throttle,
+      clamp((pitSpeedLimitMps - input.speedMps) * 1.5, 0, 1)
+    );
   }
 
   // Torque cut during non-seamless shift
