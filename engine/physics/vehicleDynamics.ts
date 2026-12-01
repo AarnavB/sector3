@@ -275,7 +275,10 @@ export class VehicleDynamicsEngine {
     this.drsActive = false;
     this.activeAeroXMode = false;
     this.activeAeroDeployment = 0;
-    this.aeroTelemetry = createEmptyAeroTelemetry();
+    this.aeroTelemetry = {
+      ...createEmptyAeroTelemetry(),
+      airDensityKgM3: this.aeroEnvironment.airDensityKgM3,
+    };
     this.pitLimiterActive = false;
     this.smoothedSteer = 0;
 
