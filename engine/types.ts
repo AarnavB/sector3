@@ -185,7 +185,7 @@ export interface AeroCenterOfPressureSpec {
 }
 
 export interface AeroDragAreaSpec {
-  /** If supplied, these sum to the baseline body/installation CdA instead of baseDragAreaCdA. */
+  /** Optional legacy installation CdA split; if bodyCdA is omitted it uses the residual after wheel/cooling CdA. */
   bodyCdA?: number;
   exposedWheelsCdA?: number;
   coolingCdA?: number;
