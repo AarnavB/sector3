@@ -247,7 +247,9 @@ export interface AeroCenterOfPressureTelemetry {
 }
 
 export interface AeroTelemetry {
+  airDensityKgM3: number;
   dynamicPressurePa: number;
+  dragForceBodyN: [number, number, number];
   relativeAirSpeedMps: number;
   relativeAirVelocityBodyMps: [number, number, number];
   downforceFrontN: number;
