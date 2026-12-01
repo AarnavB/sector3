@@ -1,5 +1,8 @@
 import { SurfaceType, TrackNode, TrackSamplePoint, TrackSpec } from '../types';
 
+/** Shared legacy barrier-envelope offset used by the current renderer and proxy collision. */
+export const TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M = 14.5;
+
 function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
   const t2 = t * t;
   const t3 = t2 * t;
