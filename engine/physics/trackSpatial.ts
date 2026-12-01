@@ -26,8 +26,20 @@ function lerp(a: number, b: number, t: number): number {
 export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSamplePoint[] {
   // The canonical layout is authoritative when present. TrackSpec.nodes is
   // retained as a compatibility adapter for older custom-track payloads.
-  const nodes: TrackNode[] = spec.canonicalLayout
-    ? spec.canonicalLayout.centreline.map((point) => ({
+  const canonicalLayout = spec.canonicalLayout;
+  const canonicalPoints = canonicalLayout?.centreline;
+  const surfaceById = new Map(
+    (canonicalLayout?.surfaceMaterials ?? []).map((material) => [material.id, material])
+  );
+  const kerbProfileById = new Map(
+    (canonicalLayout?.kerbProfiles ?? []).map((profile) => [profile.id, profile])
+  );
+  const runoffType = (surfaceId: string): TrackNode['runoffLeft'] => {
+    const type = surfaceById.get(surfaceId)?.type;
+    return type === 'grass' ? 'grass' : type === 'gravel' ? 'gravel' : 'tarmac';
+  };
+  const nodes: TrackNode[] = canonicalPoints
+    ? canonicalPoints.map((point) => ({
         x: point.x,
         y: point.y,
         z: point.z,
@@ -36,12 +48,8 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
         camberDeg: (point.camberRad * 180) / Math.PI,
         kerbLeft: Boolean(point.kerbLeftProfileId),
         kerbRight: Boolean(point.kerbRightProfileId),
-        runoffLeft:
-          point.runoffLeftSurfaceId === 'gravel-default' ? 'gravel' :
-          point.runoffLeftSurfaceId === 'grass-default' ? 'grass' : 'tarmac',
-        runoffRight:
-          point.runoffRightSurfaceId === 'gravel-default' ? 'gravel' :
-          point.runoffRightSurfaceId === 'grass-default' ? 'grass' : 'tarmac',
+        runoffLeft: runoffType(point.runoffLeftSurfaceId),
+        runoffRight: runoffType(point.runoffRightSurfaceId),
         speedHintKph: point.speedHintKph,
       }))
     : spec.nodes;
@@ -57,6 +65,10 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
     width: number;
     leftWidthM: number;
     rightWidthM: number;
+    roadSurfaceId?: string;
+    kerbSurfaceId?: string;
+    runoffLeftSurfaceId?: string;
+    runoffRightSurfaceId?: string;
     bankingDeg: number;
     kerbLeft: boolean;
     kerbRight: boolean;
@@ -90,9 +102,15 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
         leftWidthM: spec.canonicalLayout
           ? lerp(spec.canonicalLayout.centreline[i].leftWidthM, spec.canonicalLayout.centreline[(i + 1) % n].leftWidthM, t)
           : lerp(n1.width * 0.5, n2.width * 0.5, t),
-        rightWidthM: spec.canonicalLayout
-          ? lerp(spec.canonicalLayout.centreline[i].rightWidthM, spec.canonicalLayout.centreline[(i + 1) % n].rightWidthM, t)
+        rightWidthM: canonicalPoints
+          ? lerp(canonicalPoints[i].rightWidthM, canonicalPoints[(i + 1) % n].rightWidthM, t)
           : lerp(n1.width * 0.5, n2.width * 0.5, t),
+        roadSurfaceId: canonicalPoints ? canonicalPoints[i].roadSurfaceId : undefined,
+        kerbSurfaceId: canonicalPoints
+          ? (kerbProfileById.get(canonicalPoints[i].kerbLeftProfileId ?? canonicalPoints[i].kerbRightProfileId ?? '')?.surfaceId)
+          : undefined,
+        runoffLeftSurfaceId: canonicalPoints ? canonicalPoints[i].runoffLeftSurfaceId : undefined,
+        runoffRightSurfaceId: canonicalPoints ? canonicalPoints[i].runoffRightSurfaceId : undefined,
         bankingDeg: lerp(n1.bankingDeg, n2.bankingDeg, t),
         kerbLeft: t < 0.5 ? n1.kerbLeft : n2.kerbLeft,
         kerbRight: t < 0.5 ? n1.kerbRight : n2.kerbRight,
@@ -144,6 +162,10 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
       width: lerp(pA.width, pB.width, alpha),
       leftWidthM: lerp(pA.leftWidthM, pB.leftWidthM, alpha),
       rightWidthM: lerp(pA.rightWidthM, pB.rightWidthM, alpha),
+      roadSurfaceId: alpha < 0.5 ? pA.roadSurfaceId : pB.roadSurfaceId,
+      kerbSurfaceId: alpha < 0.5 ? pA.kerbSurfaceId : pB.kerbSurfaceId,
+      runoffLeftSurfaceId: alpha < 0.5 ? pA.runoffLeftSurfaceId : pB.runoffLeftSurfaceId,
+      runoffRightSurfaceId: alpha < 0.5 ? pA.runoffRightSurfaceId : pB.runoffRightSurfaceId,
       bankingRad: (lerp(pA.bankingDeg, pB.bankingDeg, alpha) * Math.PI) / 180,
       curvature: 0,
       kerbLeft: alpha < 0.5 ? pA.kerbLeft : pB.kerbLeft,
@@ -456,6 +478,10 @@ function interpolateTrackPoint(
     width: lerp(a.width, b.width, t),
     leftWidthM: lerp(a.leftWidthM ?? a.width * 0.5, b.leftWidthM ?? b.width * 0.5, t),
     rightWidthM: lerp(a.rightWidthM ?? a.width * 0.5, b.rightWidthM ?? b.width * 0.5, t),
+    roadSurfaceId: t < 0.5 ? a.roadSurfaceId : b.roadSurfaceId,
+    kerbSurfaceId: t < 0.5 ? a.kerbSurfaceId : b.kerbSurfaceId,
+    runoffLeftSurfaceId: t < 0.5 ? a.runoffLeftSurfaceId : b.runoffLeftSurfaceId,
+    runoffRightSurfaceId: t < 0.5 ? a.runoffRightSurfaceId : b.runoffRightSurfaceId,
     bankingRad: lerp(a.bankingRad, b.bankingRad, t),
     curvature: lerp(a.curvature, b.curvature, t),
     kerbLeft: t < 0.5 ? a.kerbLeft : b.kerbLeft,
