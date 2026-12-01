@@ -396,6 +396,56 @@ export function validateCanonicalTrackLayout(
         layout.pitLane.exitConnector.mainTrackDistanceFraction) {
       errors.push('pit lane entry and exit must attach at different main-track fractions');
     }
+
+    uniqueIds(layout.pitLane.pitBoxes.map((box) => box.id), 'pit boxes');
+    uniqueIds(layout.pitLane.pitBoxIds, 'pit box id references');
+    if (
+      layout.pitLane.pitBoxIds.length !== layout.pitLane.pitBoxes.length ||
+      layout.pitLane.pitBoxes.some((box) => !layout.pitLane!.pitBoxIds.includes(box.id))
+    ) {
+      errors.push('pit box id references must exactly match authored pit-box definitions');
+    }
+
+    const laneSegmentLengths = layout.pitLane.centreline.slice(0, -1).map((point, index) => {
+      const next = layout.pitLane!.centreline[index + 1];
+      return Math.hypot(next.x - point.x, next.y - point.y, next.z - point.z);
+    });
+    const laneTotalLength = laneSegmentLengths.reduce((sum, length) => sum + length, 0);
+    for (const box of layout.pitLane.pitBoxes) {
+      if (
+        !finite(box.distanceFraction) || box.distanceFraction < 0 || box.distanceFraction > 1 ||
+        !finite(box.lateralOffsetM) ||
+        !finite(box.lengthM) || box.lengthM <= 0 ||
+        !finite(box.widthM) || box.widthM <= 0 ||
+        !finite(box.headingOffsetRad)
+      ) {
+        errors.push('pit box "' + box.id + '": progress, offset and heading must be finite; progress in [0,1] and dimensions positive');
+        continue;
+      }
+      if (laneTotalLength <= 1e-6) {
+        errors.push('pit box "' + box.id + '": pit-lane centreline must have positive length');
+        continue;
+      }
+      let target = box.distanceFraction * laneTotalLength;
+      let segmentIndex = Math.max(0, laneSegmentLengths.length - 1);
+      for (let i = 0; i < laneSegmentLengths.length; i++) {
+        segmentIndex = i;
+        if (target <= laneSegmentLengths[i] || i === laneSegmentLengths.length - 1) break;
+        target -= laneSegmentLengths[i];
+      }
+      const a = layout.pitLane.centreline[segmentIndex];
+      const b = layout.pitLane.centreline[segmentIndex + 1];
+      const t = laneSegmentLengths[segmentIndex] > 1e-9
+        ? target / laneSegmentLengths[segmentIndex] : 0;
+      const leftWidth = a.leftWidthM + (b.leftWidthM - a.leftWidthM) * t;
+      const rightWidth = a.rightWidthM + (b.rightWidthM - a.rightWidthM) * t;
+      if (
+        box.lateralOffsetM - box.widthM * 0.5 < -leftWidth ||
+        box.lateralOffsetM + box.widthM * 0.5 > rightWidth
+      ) {
+        errors.push('pit box "' + box.id + '": box width extends beyond the authored pit-lane road envelope');
+      }
+    }
   }
 
   return { valid: errors.length === 0, errors, warnings };

@@ -1,6 +1,6 @@
 import { SurfaceType, TrackKerbProfile, TrackNode, TrackSamplePoint, TrackSpec, TrackSurfaceDefinition, TrackPitLaneGeometry } from '../types';
 import { assertCanonicalTrackLayout } from './trackGeometryValidation';
-import { getPitLaneRouteCentreline } from './pitLaneGeometry';
+import { getPitLaneRouteCentreline, getPitBoxWorldPose } from './pitLaneGeometry';
 
 /** Shared legacy barrier-envelope offset used by the current renderer and proxy collision. */
 export const TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M = 14.5;
@@ -443,6 +443,8 @@ export interface TrackQueryResult {
   pitLaneLateralOffsetM?: number;
   /** 0..1 progress over entry connector + pit lane + exit connector. */
   pitLaneProgressFraction?: number;
+  /** Stable id of the authored pit-box rectangle containing the chassis reference point. */
+  pitBoxId?: string;
   /** Contact frame for independent surfaces such as a separate canonical pit lane. */
   surfacePoint?: TrackSamplePoint;
 }
@@ -549,6 +551,16 @@ interface PitLaneQueryResult {
   surfacePoint: TrackSamplePoint;
 }
 
+interface CompiledPitBox {
+  id: string;
+  center: { x: number; y: number; z: number };
+  forward: { x: number; y: number; z: number };
+  right: { x: number; y: number; z: number };
+  normal: { x: number; y: number; z: number };
+  lengthM: number;
+  widthM: number;
+}
+
 export class TrackSpatialIndex {
   public readonly spec: TrackSpec;
   public readonly samples: TrackSamplePoint[];
@@ -562,6 +574,7 @@ export class TrackSpatialIndex {
   private readonly surfaceMaterialsByType = new Map<SurfaceType, TrackSurfaceDefinition>();
   private readonly pitLaneSegments: CompiledPitLaneSegment[] = [];
   private readonly pitLaneCells = new Map<string, number[]>();
+  private readonly pitBoxFrames: CompiledPitBox[] = [];
   private pitLaneRouteLengthM = 0;
   private pitLaneEntryTrackDistanceM = 0;
   private pitLaneTrackSpanM = 0;
@@ -653,6 +666,16 @@ export class TrackSpatialIndex {
     this.pitLaneTrackSpanM =
       ((exitTrackDistanceM - this.pitLaneEntryTrackDistanceM) % this.totalLengthM +
         this.totalLengthM) % this.totalLengthM;
+
+    for (const box of pitLane.pitBoxes ?? []) {
+      const pose = getPitBoxWorldPose(pitLane, box);
+      this.pitBoxFrames.push({
+        id: box.id,
+        ...pose,
+        lengthM: box.lengthM,
+        widthM: box.widthM,
+      });
+    }
   }
 
   private queryCanonicalPitLane(x: number, z: number, worldY?: number): PitLaneQueryResult | null {
@@ -1119,6 +1142,7 @@ export class TrackSpatialIndex {
     let pitLaneProgressFraction: number | undefined;
     let mappedTrackDistanceM: number | undefined;
     let surfacePoint: TrackSamplePoint | undefined;
+    let pitBoxId: string | undefined;
 
     const canonicalPitLane = this.queryCanonicalPitLane(x, z, worldY);
     if (canonicalPitLane) {
@@ -1133,6 +1157,7 @@ export class TrackSpatialIndex {
       pitLaneProgressFraction = canonicalPitLane.progressFraction;
       mappedTrackDistanceM = canonicalPitLane.mappedTrackDistanceM;
       surfacePoint = canonicalPitLane.surfacePoint;
+      pitBoxId = this.queryPitBox(x, z, worldY);
     }
 
     return {
@@ -1151,8 +1176,26 @@ export class TrackSpatialIndex {
       pitLaneDistanceAlongM,
       pitLaneLateralOffsetM,
       pitLaneProgressFraction,
+      pitBoxId,
       surfacePoint,
     };
+  }
+
+  private queryPitBox(x: number, z: number, worldY?: number): string | undefined {
+    for (const box of this.pitBoxFrames) {
+      const dx = x - box.center.x;
+      const dy = (worldY ?? box.center.y) - box.center.y;
+      const dz = z - box.center.z;
+      const longitudinal = dx * box.forward.x + dy * box.forward.y + dz * box.forward.z;
+      const lateral = dx * box.right.x + dy * box.right.y + dz * box.right.z;
+      const vertical = dx * box.normal.x + dy * box.normal.y + dz * box.normal.z;
+      if (
+        Math.abs(longitudinal) <= box.lengthM * 0.5 &&
+        Math.abs(lateral) <= box.widthM * 0.5 &&
+        Math.abs(vertical) <= 1.25
+      ) return box.id;
+    }
+    return undefined;
   }
 
   /**
