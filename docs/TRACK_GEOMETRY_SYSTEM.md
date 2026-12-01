@@ -231,7 +231,7 @@ The next implementation increment should begin with a tested runtime geometry/qu
 - `engine/physics/__tests__/trackCollision.test.ts`: shared legacy barrier envelope, impulse direction, friction, off-axis angular response, separating contacts, bounded correction and kinetic-energy check.
 - Both tests are exposed through `npm run test:track` and included in `npm run test:physics`. The spatial suite also checks start/finish seam crossings, duplicate suppression, and that an edge without a kerb is not silently treated as legal asphalt.
 
-The test files were added, but **they have not been executed** in this connected GitHub-only environment. No result is claimed as passing.
+At the time of this initial source audit, the tests had not yet been executed. The verified CI results are recorded in the Stage 5 status update at the end of this document.
 
 ### Remaining Stage 5 work
 
@@ -247,7 +247,7 @@ The test files were added, but **they have not been executed** in this connected
 
 ### Validation limitations
 
-The GitHub connector can read and commit source files but does not expose a local Node.js runtime or browser session here. The repository could not be cloned from the execution container because outbound GitHub DNS/network access is unavailable. Therefore `npm run typecheck`, `npm run test:physics`, `npm run test:graphics`, `npm run test:audio`, `npm run build`, Vercel deployment verification and all live driving/collision scenarios remain **not run**. No GitHub Actions pass or browser result is being inferred from source commits.
+The GitHub connector does not expose a local browser session in this workflow, so live driving, camera inspection and collision visualisation remain unverified here. The original source-audit validation note is superseded by the Stage 5 CI update at the end of this document. CI now runs typecheck, physics/track, graphics, audio and production build on each branch push; that does not replace browser driving scenarios.
 
 
 ### Final consistency pass (source-reviewed, not executed)
@@ -366,3 +366,23 @@ The implementation remains a partial Stage 5 migration. All 28 named real-world 
 - A synthetic geometry regression fixture exercises entry, pit-lane and exit queries and asserts attachment/progress mapping. It is test geometry only; no circuit-specific pit coordinates have been invented.
 
 Pit boxes and their service/occupancy interactions are still not authored or simulated. No current named circuit includes source-backed pit-lane connectors. Main-track boundary merging and actual venue-specific route data remain required before this can be described as a complete pit system.
+
+
+## Pit-box geometry and occupancy
+
+Canonical pit-lane geometry now carries explicit pit-box rectangles in addition to its entry/exit connectors. A box defines its normalised distance along the authored pit-lane centreline, signed lateral offset, length, width and heading offset. The ID mirror is validated against the definitions, and each rectangle must fit within the local asymmetric pit-road envelope.
+
+The same centreline resolver produces the world-space box frame for both rendering and physics. The renderer draws the box outline, the HUD minimap marks authored boxes, and the spatial query reports a box ID only when the queried chassis reference point lies within the rectangle and its vertical tolerance. That ID is exposed in the physics snapshot and the HUD shows a PIT BOX state.
+
+This is geometry and occupancy detection, not a complete pit-stop system. No named circuit currently has source-backed pit boxes; the connected synthetic regression fixture is the only authored box example. Tyre changes, refuelling, repairs, pit crew animation, pit strategy and service-time simulation are not implemented.
+
+
+## Latest Stage 5 validation — 2026-12-01
+
+**Verified branch head:** `cd593775d8ef348d0b5e339292316d30929b53ee`  
+**GitHub Actions run:** [46640276998](https://github.com/AarnavB/sector3/actions/runs/46640276998) — success.  
+**Vercel commit status:** success.
+
+The workflow completed `npm ci`, `npm run typecheck`, `npm run test:physics` (including `npm run test:track`), `npm run test:graphics`, `npm run test:audio` and `npm run build` successfully on the verified branch head. The install log also reported one critical-severity dependency advisory; it was not remediated in this Stage 5 change.
+
+This confirms static typing, the automated project regression suites and the production build. It does not confirm the real-world accuracy of provisional circuit geometry or replace browser driving validation.

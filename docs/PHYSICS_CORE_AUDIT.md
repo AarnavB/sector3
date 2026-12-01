@@ -383,3 +383,26 @@ No live browser simulation or visual driving/collision scenario was run. The Ver
 - Added synthetic regression coverage for both connectors, pit-lane progress, contact frame and mapped main-track coordinate. No named track pit route was fabricated.
 
 Pit boxes, pit-stop servicing/occupancy, source-backed per-circuit connectors, connected surface boundary blending and live browser verification remain outstanding. Stage 5 remains partial until these and the other catalog geometry/data gaps are resolved.
+
+
+## Stage 5 continuation — connected pit route and box occupancy (2026-12-01)
+
+The pit-road model now supports explicit entry/exit connector polylines anchored to main-track distance fractions and signed lateral offsets. The canonical validator checks connector types, finite source geometry, attachment proximity, joins to the pit-lane centreline, IDs and the ordering of main-track attachment points. Physics, 3D rendering, HUD minimap and circuit-selection map share the concatenated route helper. Pit-route progress maps to the declared main-track interval, so timing/session progress and traffic gaps do not jump to an unrelated nearest-road projection while on the pit road.
+
+Pit boxes are authored rectangles along the pit-lane centreline. Validation enforces finite dimensions/progress/heading, IDs and fit within the local asymmetric pit-lane road envelope. A static frame is compiled once by the spatial index, which returns a pit-box ID when the chassis reference point occupies the box. The same pose drives the 3D outline and HUD marker/state. This does not implement pit service operations.
+
+### Verified automated checks
+
+On branch head `cd593775d8ef348d0b5e339292316d30929b53ee`, GitHub Actions run [46640276998](https://github.com/AarnavB/sector3/actions/runs/46640276998) completed successfully. `npm ci`, typecheck, physics/track tests, graphics tests, audio tests and production build all passed. The dependency install emitted one critical severity advisory; no dependency change was made to address it.
+
+### Remaining sign-off blockers
+
+- All 28 named modern/classic circuits still use provisional compact blueprints; none is currently backed by venue-surveyed or independently verified geometry/provenance.
+- No actual per-circuit pit connector or pit-box coordinates have been authored. The connector/box fixture is synthetic regression data, not a real venue.
+- Pit-box occupancy is not pit-stop servicing: refuelling, tyre changes, repairs, crew interaction, strategy and service timing are not implemented.
+- Local painted/aggregate surface regions, dynamic water depth/drainage and track-local environmental variation remain incomplete.
+- Full vehicle shape/wheel/wing collision, robust multi-contact solving and swept continuous collision detection remain incomplete.
+- The custom track builder is not yet migrated to edit the canonical geometry model end to end.
+- Browser-based driving, camera/map visual inspection and real collision scenarios have not been executed in this GitHub connector workflow.
+
+**Stage 5 status: partial, with automated checks green.** Do not label Stage 5 fully complete until venue-backed track data, pit-service behavior, remaining collision/surface work and live browser validation have been completed.
