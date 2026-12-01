@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { CarPhysicsSnapshot } from '../../types';
+import { createEmptyAeroTelemetry } from '../../physics/aero';
 import {
   calculateInterpolationAlpha,
   createRenderSnapshot,
@@ -45,6 +46,7 @@ function makeSnapshot(
     pitLimiterActive: false,
     tcActive: false,
     absActive: false,
+    aero: createEmptyAeroTelemetry(),
     downforceN: 0,
     dragN: 0,
     aeroBalanceFrontPct: 0,
