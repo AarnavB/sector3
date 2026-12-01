@@ -671,8 +671,8 @@ export class VehicleDynamicsEngine {
       throttle: clamp(inputs.throttle, 0, 1),
       drsActive: this.drsActive,
       activeAeroXMode: this.activeAeroXMode,
-      drsDeployment: this.drsActive ? this.activeAeroDeployment : 0,
-      activeAeroDeployment: this.activeAeroXMode ? this.activeAeroDeployment : 0,
+      drsDeployment: this.carSpec.aero.activeAeroMode === 'drs' ? this.activeAeroDeployment : 0,
+      activeAeroDeployment: this.carSpec.aero.activeAeroMode === 'xz_active' ? this.activeAeroDeployment : 0,
       wake: {
         intensity: wakeIntensity,
         frontLoadLoss: wakeFrontLoadLoss,
