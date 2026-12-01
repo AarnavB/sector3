@@ -35,29 +35,29 @@ Each corner holds a persistent `WheelVerticalState`: road-relative vertical disp
 
 With (y_w) the wheel displacement relative to the local road and (y_s) the chassis anchor displacement along surface-up:
 
-[
+$$
 x_s=y_w-y_s,\qquad \dot{x}_s=\dot{y}_w-\dot{y}_s
-]
+$$
 
 The suspension force on the sprung chassis is:
 
-[
+$$
 F_s=F_{preload}+k_s x_s+c(\dot{x}_s)+F_{ARB}+F_{bump}+F_{droop}
-]
+$$
 
 Bump/rebound use independent setup multipliers and the existing two-slope damper. The bump stop engages progressively below the setup ride-height threshold; a progressive extension stop engages beyond 60 mm droop. Displacement is not clamped. Suspension force is applied at the chassis mount through the force accumulator.
 
 Tyre carcass compression (x_t=\max(0,-y_w)) produces:
 
-[
+$$
 F_z=\max(0,F_{z,static}-k_t y_w-c_t\dot{y}_w g(x_t))
-]
+$$
 
 where (g(x_t)) ramps damping over the first 12 mm compression. Wheel-mass motion follows:
 
-[
+$$
 m_u\ddot{y}_w=F_z-F_s-m_u g_n
-]
+$$
 
 A semi-implicit Euler step advances the unsprung state at 240 Hz. Tyre normal force acts on the unsprung wheel; only suspension reaction acts on the sprung chassis. This avoids applying the tyre's vertical contact force twice.
 
@@ -69,26 +69,26 @@ The rigid-body translational mass remains total vehicle mass in planar axes and 
 
 The existing Magic Formula pure-slip functions and compound parameters are retained. Combined force is constrained by:
 
-[
+$$
 \sqrt{F_x^2+F_y^2}\leq \mu_{peak}F_z
-]
+$$
 
 This friction-circle bound is stable and strict, but does not represent measured anisotropic combined-slip weighting or tyre-specific interaction coefficients.
 
 Relaxed slip follows first-order relaxation-length response:
 
-[
+$$
 \dot{\kappa}_{rel}=\frac{|V|}{L_x}(\kappa-\kappa_{rel}),\qquad
 \dot{\alpha}_{rel}=\frac{|V|}{L_y}(\alpha-\alpha_{rel})
-]
+$$
 
 The fallback lengths are (L_x=0.28\,m), (L_y=0.42\,m), provisional until measured tyre data is supplied. Effective speed is floored at 2 m/s for low-speed numerical stability.
 
 The quasi-steady slip heating estimate is:
 
-[
+$$
 P_{slip}=|F_x|\,|\kappa V|+|F_y|\,|\tan(\alpha)V|
-]
+$$
 
 This is not a measured carcass heat-flow or wear model. Hot pressure now uses absolute pressure in the ideal-gas ratio and returns gauge psi. Existing thermal windows, cooling coefficients, wear rates and compound grip values remain provisional.
 
@@ -115,3 +115,7 @@ Authored checks still require execution in a Node/npm runtime:
 No test or production build is claimed as passing here. Browser worker profiling, kerb/contact force continuity, vehicle-level wet/slalom/lockup/wheelspin runs and 240 Hz performance remain pending.
 
 Remaining calibration dependencies: vehicle-specific unsprung mass and suspension geometry; tyre vertical stiffness/damping; measured Magic Formula/combined-slip data; relaxation lengths; compound thermal/wear data; water-film and aquaplaning data; brake-to-tyre thermal transfer; measured inertia tensors and aerodynamic load distribution.
+
+## 8. Force-feedback signal
+
+The legacy time-synthesized kerb sine has been removed. The kerb rumble/FFB cue is now derived from per-wheel unsprung vertical acceleration while that wheel is in kerb contact. Tyre self-aligning moment and body lateral acceleration remain the steering-force inputs. The kerb gain is a tactile scaling approximation, not a measured steering-rack torque model; suspension geometry and steering compliance data are still required for physically calibrated kerb torque.

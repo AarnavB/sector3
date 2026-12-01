@@ -706,6 +706,7 @@ export class VehicleDynamicsEngine {
     let totalSelfAligningMz = 0;
     let absActive = false;
     let maxKerbRumble = 0;
+    let kerbFfbShock = 0;
     let maxTireScrub = 0;
 
     const slipRatios: [number, number, number, number] = [0, 0, 0, 0];
@@ -834,8 +835,16 @@ export class VehicleDynamicsEngine {
       lockups[i] = brakeInput > 0.1 && slipRatio < -0.18 && speedMps > 5 ? clamp((-slipRatio - 0.18) / 0.5, 0, 1) : 0;
       spins[i] = throttleCmd > 0.1 && slipRatio > 0.16 && speedMps > 3 ? clamp((slipRatio - 0.16) / 0.6, 0, 1) : 0;
 
-      if (cornerSurface[i] === 'kerb' && speedMps > 5) {
-        maxKerbRumble = Math.max(maxKerbRumble, clamp(speedMps / 45, 0.2, 1));
+      if (cornerSurface[i] === 'kerb' && cornerContacts[i] && speedMps > 5) {
+        // Derive the tactile event from actual unsprung vertical acceleration;
+        // do not synthesize a time-based rumble unrelated to the contact state.
+        const wheelKerbShock = clamp(
+          this.wheelVertical[i].accelerationMps2 / (GRAVITY * 5),
+          -1,
+          1
+        );
+        if (Math.abs(wheelKerbShock) > Math.abs(kerbFfbShock)) kerbFfbShock = wheelKerbShock;
+        maxKerbRumble = Math.max(maxKerbRumble, Math.abs(wheelKerbShock));
       }
       const scrub = clamp((Math.hypot(slipRatio, Math.sin(slipAngleRad)) - 0.12) / 0.35, 0, 1);
       if (speedMps > 5) {
@@ -1037,11 +1046,13 @@ export class VehicleDynamicsEngine {
       }
     }
 
-    // FFB torque calculation: self-aligning Mz + lateral G feel + kerb rumble
+    // Steering feedback uses tyre self-aligning moment and lateral response.
+    // The small kerb cue is driven by measured unsprung acceleration, not a
+    // synthetic oscillator; its gain is a haptic scaling approximation.
     const ffbRaw =
       (totalSelfAligningMz / 480) +
       (this.lastAccelLatG * 0.14) +
-      (maxKerbRumble * Math.sin(this.simTime * 55) * 0.18);
+      (kerbFfbShock * 0.035);
     const ffbTorqueNormalized = clamp(ffbRaw, -1, 1);
 
     this.buildSnapshot(
