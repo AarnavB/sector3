@@ -347,3 +347,10 @@ Outstanding items include surveyed circuit geometry and licensing provenance; co
 - The separate pit route remains provisional infrastructure: there are no actual authored entry/exit connector curves, pit boxes or continuous pit/main track progress mapping in the current catalogue.
 
 No build, test suite or browser scenario has been executed by this GitHub-only workflow. The Vercel status remains subject to the build-rate-limit failure described below.
+
+
+### Geometry topology and full-lap DRS follow-up
+
+- Canonical source validation checks zero-length centreline segments and non-adjacent plan-view crossings. Grade-separated overpasses are permitted when interpolated crossing heights differ by at least 1.2 m.
+- The existing compact manual-reconstruction catalogue can contain control-polygon crossings (Jeddah was observed during CI). These now surface as explicit validation warnings for `manual-reconstruction` provenance so the provisional catalogue remains available. Equivalent same-grade crossings from custom-user or reference-backed sources are errors. This warning concerns the authored control polygon and is not a statement that the final Catmull-Rom road is proven self-intersection-free.
+- Canonical DRS zones carry `coversEntireLap` to distinguish the legacy 0-to-1 full-lap interval from an accidental zero-length interval at the closed-loop seam. Physics eligibility and HUD map rendering respect this flag.
