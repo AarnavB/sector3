@@ -188,7 +188,7 @@ The worker, powertrain, Pacejka, aero evaluator, audio system, HUD, and snapshot
 
 ### Remaining limitations and calibration dependencies
 
-1. **Unsprung dynamics:** wheels do not yet have independent vertical position/velocity and unsprung mass. The current contact model computes suspension displacement from chassis geometry against the sampled road, with full droop/contact-loss detection. A true four-corner unsprung model is a later step.
+1. **Unsprung dynamics:** Stage 3 subsequently introduced per-wheel vertical displacement/velocity/acceleration, provisional unsprung masses, tyre vertical stiffness/damping, and equal/opposite suspension reactions. This is a four-corner unsprung approximation, not a complete multi-body hub/upright/tire structural model; its mass and stiffness/damping parameters remain provisional.
 2. **Suspension calibration:** spring/damper/anti-roll/bump-stop parameters and the static-load preload remain based on the existing game definitions. Suspension travel and force caps are provisional protections, not measured F1 values.
 3. **Inertia:** the chassis supplies only diagonal pitch/yaw/roll inertias. No measured full inertia tensor or products of inertia are available.
 4. **Tyres:** Pacejka coefficients, combined-slip shaping, thermal windows, load sensitivity and wear rates remain provisional. No measured tyre-force datasets or relaxation-length data are present.
