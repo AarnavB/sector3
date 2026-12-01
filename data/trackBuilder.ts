@@ -1,4 +1,4 @@
-import { DrsZoneDef, TimeOfDay, TrackNode, TrackSpec, TrackVenueTheme } from '../engine/types';
+import { CanonicalTrackLayout, DrsZoneDef, TimeOfDay, TrackNode, TrackSpec, TrackVenueTheme } from '../engine/types';
 
 export interface TrackSegmentDef {
   kind: 'straight' | 'turn';
@@ -32,6 +32,106 @@ export interface CompactCircuitBlueprint {
   defaultWidth?: number;
   defaultRunoff?: 'grass' | 'gravel' | 'tarmac';
   segments: TrackSegmentDef[];
+}
+
+/**
+ * Creates an explicit layout-scoped source record from legacy compiled nodes.
+ * This adapter preserves the current authored information and labels derived
+ * or absent features honestly; it does not manufacture barrier, pit-lane or
+ * grid geometry that the blueprint never contained.
+ */
+export function createCanonicalTrackLayout(
+  spec: TrackSpec,
+  layoutId = spec.id
+): CanonicalTrackLayout {
+  const provenance = spec.geometryProvenance ?? {
+    method: 'custom-user' as const,
+    confidence: 'provisional' as const,
+    sourceName: 'Legacy TrackSpec node list',
+    notes: 'Legacy node data was adapted into the canonical schema; feature provenance has not been independently verified.',
+  };
+  const surfaceMaterials: CanonicalTrackLayout['surfaceMaterials'] = [
+    { id: 'asphalt-default', type: 'asphalt', calibrationStatus: 'unvalidated', notes: 'Legacy asphalt surface category; local friction, wetness, roughness and thermal coefficients are not calibrated.' },
+    { id: 'kerb-default', type: 'kerb', calibrationStatus: 'unvalidated', notes: 'Legacy kerb surface category; profile height follows the existing procedural renderer.' },
+    { id: 'grass-default', type: 'grass', calibrationStatus: 'unvalidated', notes: 'Legacy grass category; physical material coefficients are not calibrated.' },
+    { id: 'gravel-default', type: 'gravel', calibrationStatus: 'unvalidated', notes: 'Legacy gravel category; physical material coefficients are not calibrated.' },
+    { id: 'pit-default', type: 'pit', calibrationStatus: 'unvalidated', notes: 'Legacy pit surface category; no independent pit-lane surface geometry is currently authored.' },
+  ];
+  const centreline = spec.nodes.map((node, index) => ({
+    id: layoutId + ':centreline:' + String(index).padStart(4, '0'),
+    x: node.x,
+    y: node.y,
+    z: node.z,
+    leftWidthM: node.width * 0.5,
+    rightWidthM: node.width * 0.5,
+    bankingRad: (node.bankingDeg * Math.PI) / 180,
+    camberRad: ((node.camberDeg ?? 0) * Math.PI) / 180,
+    roadSurfaceId: 'asphalt-default',
+    kerbLeftProfileId: node.kerbLeft ? 'legacy-raised-kerb' : undefined,
+    kerbRightProfileId: node.kerbRight ? 'legacy-raised-kerb' : undefined,
+    runoffLeftSurfaceId:
+      node.runoffLeft === 'gravel' ? 'gravel-default' :
+      node.runoffLeft === 'grass' ? 'grass-default' : 'asphalt-default',
+    runoffRightSurfaceId:
+      node.runoffRight === 'gravel' ? 'gravel-default' :
+      node.runoffRight === 'grass' ? 'grass-default' : 'asphalt-default',
+    speedHintKph: node.speedHintKph,
+  }));
+
+  const canonical: CanonicalTrackLayout = {
+    schemaVersion: 1,
+    layoutId,
+    revision: 1,
+    units: 'metres-radians-seconds',
+    coordinateSystem: 'right-handed-world-y-up',
+    provenance,
+    centreline,
+    surfaceMaterials,
+    kerbProfiles: [{
+      id: 'legacy-raised-kerb',
+      shape: 'raised-linear',
+      widthM: 1.35,
+      innerHeightM: 0.025,
+      outerHeightM: 0.045,
+      surfaceId: 'kerb-default',
+      calibrationStatus: 'unvalidated',
+      notes: 'Migrated from the existing procedural kerb mesh: 1.35 m width and 25–45 mm profile. Not verified against a circuit survey.',
+    }],
+    boundaries: [
+      { id: layoutId + ':left-white-line', side: 'left', kind: 'white-line', source: 'road-cross-section', notes: 'Derived from the left road cross-section edge; not an independent survey line.' },
+      { id: layoutId + ':right-white-line', side: 'right', kind: 'white-line', source: 'road-cross-section', notes: 'Derived from the right road cross-section edge; not an independent survey line.' },
+    ],
+    obstacles: [],
+    pitLane: null,
+    startFinish: {
+      id: layoutId + ':start-finish',
+      kind: 'start-finish',
+      distanceFraction: 0,
+      crossingDirection: 'forward',
+    },
+    sectors: spec.sectorSplits.map((distanceFraction, index) => ({
+      id: layoutId + ':sector-' + String(index + 1),
+      kind: 'sector' as const,
+      distanceFraction,
+      crossingDirection: 'forward' as const,
+    })),
+    drsZones: spec.drsZones.map((zone) => ({
+      id: zone.id,
+      detection: {
+        id: zone.id + ':detection',
+        kind: 'drs-detection',
+        distanceFraction: zone.detectionStartFrac,
+        crossingDirection: 'forward',
+      },
+      zoneStartFraction: zone.zoneStartFrac,
+      zoneEndFraction: zone.zoneEndFrac,
+      direction: 'forward',
+    })),
+    // No surveyed grid, pit-lane centreline or physical obstacle records are
+    // present in the legacy blueprints. Keep these collections explicitly empty.
+    gridSlots: [],
+  };
+  return canonical;
 }
 
 /**
@@ -169,7 +269,14 @@ export function compileCircuit(bp: CompactCircuitBlueprint): TrackSpec {
     });
   }
 
-  return {
+  const geometryProvenance = {
+    method: 'manual-reconstruction' as const,
+    confidence: 'provisional' as const,
+    sourceName: 'Sector3 compact circuit blueprint',
+    notes: 'Hand-authored straight/turn segments are closed and plan-view scaled to the declared circuit length. No surveyed centreline, elevation dataset, official map coordinates or source licence is included in this blueprint. This geometry is a playable provisional reconstruction, not a verified reproduction.',
+  };
+
+  const spec: TrackSpec = {
     id: bp.id,
     name: bp.name,
     country: bp.country,
@@ -187,12 +294,9 @@ export function compileCircuit(bp: CompactCircuitBlueprint): TrackSpec {
     pitLaneExitFrac: 0.08,
     pitSpeedLimitKph: 80,
     lapRecordDisplay: bp.lapRecordDisplay,
-    geometryProvenance: {
-      method: 'manual-reconstruction',
-      confidence: 'provisional',
-      sourceName: 'Sector3 compact circuit blueprint',
-      notes: 'Hand-authored straight/turn segments are closed and plan-view scaled to the declared circuit length. No surveyed centreline, elevation dataset, official map coordinates or source licence is included in this blueprint. This geometry is a playable provisional reconstruction, not a verified reproduction.',
-    },
+    geometryProvenance,
     nodes,
   };
+  spec.canonicalLayout = createCanonicalTrackLayout(spec);
+  return spec;
 }
