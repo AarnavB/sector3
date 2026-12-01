@@ -98,3 +98,105 @@ Retain the existing 240 Hz fixed-step contract, the worker as simulation authori
 
 The highest-priority architectural defect is the split chassis dynamics. The new core should use one authoritative position/velocity/quaternion/body-angular-velocity state, an explicit body-frame force/torque accumulator, full contact-point moment contributions, and a single rigid-body integration step. Static equilibrium and deterministic rigid-body tests should precede vehicle-level tuning.
 
+
+
+---
+
+## Implementation results
+
+**Implementation branch:** `rebuild/hyperrealistic-foundation`  
+**Implementation status:** 6-DOF rigid-body foundation integrated; runtime validation remains pending.
+
+### Architecture implemented
+
+Added renderer-independent TypeScript modules:
+
+- `engine/physics/vector3.ts` — SI vector operations.
+- `engine/physics/quaternion.ts` — normalisation, multiplication, body/world rotation, Y-X-Z diagnostic extraction, axis-angle and track-basis construction.
+- `engine/physics/forceAccumulator.ts` — body-frame force and torque accumulation, including point-force `r × F` and world-force conversion.
+- `engine/physics/rigidBody.ts` — authoritative rigid-body state and fixed-step integration.
+
+`VehicleDynamicsEngine` now owns a rigid-body state containing world position, world linear velocity/acceleration, body-to-world unit quaternion, body angular velocity/acceleration, mass and diagonal body inertia. Legacy position/velocity accessors are views into that state. Yaw, pitch and roll are read-only diagnostic projections of the quaternion; they are no longer integrated as independent state or clamped.
+
+The body frame is documented as +X left, +Y up, +Z forward. The inertia approximation maps chassis pitch inertia to body X, yaw inertia to body Y, and roll inertia to body Z.
+
+### Force and contact integration
+
+The vehicle step now accumulates:
+
+- world gravity;
+- each corner's suspension normal force and combined-slip tyre force;
+- each tyre self-aligning moment;
+- aerodynamic drag;
+- front and rear downforce at axle-centre application points;
+- the existing model's porpoising force.
+
+Each wheel's contact velocity includes `v_CG + ω × r` using full body angular velocity. Wheel forward/lateral axes are transformed to world space and projected onto the sampled track contact plane. Contact forces are transformed back into body coordinates and applied at a body-frame contact lever arm, so all moment channels arise from `r × F`.
+
+Tyre normal loads now come only from the suspension contact calculation. Aero is applied to the chassis through the same accumulated wrench; it is no longer added a second time as an immediate tyre-load multiplier. The resulting sprung-mass motion changes suspension compression and subsequent tyre loads.
+
+The sampled track up vector and tangent initialise chassis attitude and are used to orient the corner contact forces. The fixed worker step remains `1/240 s`; snapshot cadence and render interpolation are unchanged. Snapshot quaternions are copied directly from the integrated rigid-body orientation.
+
+### Governing equations and integration method
+
+Translation uses:
+
+`F_world = R(q) F_body`  
+`a_world = F_world / m`  
+`v_(n+1) = v_n + a_n Δt`  
+`x_(n+1) = x_n + v_n Δt + 0.5 a_n Δt²`
+
+For diagonal body inertia, rotation uses Euler's body equation:
+
+`α_body = I⁻¹ [τ_body − ω_body × (I ω_body)]`
+
+Quaternion kinematics use:
+
+`q_dot = 0.5 q ⊗ [ω_body, 0]`
+
+The rotational state (quaternion and body angular velocity) is integrated with coupled fourth-order Runge–Kutta under the per-step constant wrench; the quaternion is normalised after integration. Translation uses the exact constant-acceleration update for the force sample held during that fixed step. This is deterministic and appropriate for a 240 Hz real-time foundation, but it is not an implicit multibody/contact solver.
+
+### Tests added or replaced
+
+- `engine/physics/__tests__/rigidBody.test.ts`: quaternion convention and normalisation, force-to-acceleration, free fall, constant velocity, point-force moment, torque-to-angular-acceleration, torque-free gyroscopic momentum/energy drift, and constant-force 120/240 Hz partition consistency.
+- `engine/physics/__tests__/verifyPhysics.ts`: retained track/tyre/aero model checks; added static equilibrium for all six car eras, finite-state and quaternion checks, acceleration/braking direction checks, combined brake/steer operation, and per-era diagnostic metric output.
+- `package.json`: `test:physics` runs both deterministic suites.
+
+The previous shared 0–100 km/h, 5.5-second speed and lateral-G pass/fail thresholds were removed because they rewarded a single performance envelope across unlike eras. The new per-era metrics are diagnostic outputs, not calibration claims.
+
+**Execution status:** the test scripts have been authored but have not yet been executed in this repository environment. No test is claimed as passing here. The per-era outputs are therefore not yet available.
+
+### Modified and new files
+
+Modified:
+
+- `engine/physics/vehicleDynamics.ts`
+- `engine/types.ts`
+- `engine/physics/__tests__/verifyPhysics.ts`
+- `package.json`
+- `docs/PHYSICS_CORE_AUDIT.md`
+
+Added:
+
+- `engine/physics/vector3.ts`
+- `engine/physics/quaternion.ts`
+- `engine/physics/forceAccumulator.ts`
+- `engine/physics/rigidBody.ts`
+- `engine/physics/__tests__/rigidBody.test.ts`
+
+The worker, powertrain, Pacejka, aero evaluator, audio system, HUD, and snapshot interpolation module were not replaced.
+
+### Remaining limitations and calibration dependencies
+
+1. **Unsprung dynamics:** wheels do not yet have independent vertical position/velocity and unsprung mass. The current contact model computes suspension displacement from chassis geometry against the sampled road, with full droop/contact-loss detection. A true four-corner unsprung model is a later step.
+2. **Suspension calibration:** spring/damper/anti-roll/bump-stop parameters and the static-load preload remain based on the existing game definitions. Suspension travel and force caps are provisional protections, not measured F1 values.
+3. **Inertia:** the chassis supplies only diagonal pitch/yaw/roll inertias. No measured full inertia tensor or products of inertia are available.
+4. **Tyres:** Pacejka coefficients, combined-slip shaping, thermal windows, load sensitivity and wear rates remain provisional. No measured tyre-force datasets or relaxation-length data are present.
+5. **Powertrain energy closure:** wheel rotational dynamics and tyre reaction torque remain, but engine/crank/clutch/shaft rotational energy is not fully modelled. Reflected drivetrain inertia remains approximate.
+6. **Aerodynamics:** front/rear loads and drag are still generated by the existing quasi-steady coefficient model. Application points now create rigid-body moments, but the coefficients, centre-of-pressure locations, ground-effect maps and porpoising term require measured or validated data.
+7. **Track contact and collisions:** contact normals come from the existing sampled track surface. The existing track-boundary containment remains a positional correction/velocity reflection rather than a fully resolved rigid-body collision impulse. There is no deformable road or barrier model.
+8. **Validation:** vehicle-level timestep convergence, long-duration energy behaviour, all requested kerb/lockup/wheelspin/wet/slalom scenarios, browser runtime, graphics/audio regression suites, and production build still require execution. Until those checks run, numerical stability and end-to-end correctness are not established.
+
+### Calibration conclusion
+
+This change establishes a more coherent rigid-body force path and quaternion authority. It does **not** establish professionally calibrated or measured Formula 1 fidelity. The existing chassis, tyre, aero, suspension and powertrain parameters must be calibrated against licensed or otherwise credible vehicle-specific datasets before such a claim is justified.

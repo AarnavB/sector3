@@ -196,9 +196,9 @@ export interface ChassisSpec {
   rearTrackM: number;
   cgHeightM: number;
   weightDistFrontPct: number;
-  inertiaYawKgM2: number;
-  inertiaPitchKgM2: number;
-  inertiaRollKgM2: number;
+  inertiaYawKgM2: number; // about body +Y
+  inertiaPitchKgM2: number; // about body +X
+  inertiaRollKgM2: number; // about body +Z
   steeringMaxWheelAngleDeg: number;
   ackermannFactor: number; // 0..1
   casterDeg: number;
@@ -333,6 +333,7 @@ export interface TireTelemetry {
   pressurePsi: number;
   wearPct: number; // 0 = fresh, 100 = worn out
   surface: SurfaceType;
+  contact?: boolean; // false when suspension is at full droop and the tyre is airborne
   rideHeightMm: number;
   suspensionCompressionM: number;
   wheelAngularVelRadS: number;
@@ -345,9 +346,9 @@ export interface CarPhysicsSnapshot {
   simTime: number;
   // World transform
   pos: [number, number, number];
-  quat: [number, number, number, number]; // x, y, z, w
-  vel: [number, number, number];
-  angVel: [number, number, number];
+  quat: [number, number, number, number]; // body-to-world x, y, z, w
+  vel: [number, number, number]; // world-space m/s
+  angVel: [number, number, number]; // body-frame rad/s: +X pitch, +Y yaw, +Z roll
   // Local dynamics
   speedMps: number;
   speedKph: number;

@@ -15,6 +15,10 @@ import { evaluatePacejkaTire, stepTireThermalsAndWear, TIRE_COMPOUNDS } from './
 import { stepPowertrain } from './powertrain';
 import { computeAckermannSteerAngles, evaluateCornerSuspension } from './suspension';
 import { TrackSpatialIndex } from './trackSpatial';
+import { Vector3, add, cross, dot, normalize, scale, subtract } from './vector3';
+import { inverseRotateVector, quaternionFromSurfaceBasis, quaternionToEulerYXZ, rotateVector } from './quaternion';
+import { addBodyForce, addBodyTorque, addWorldForceAtBodyPoint, createForceAccumulator } from './forceAccumulator';
+import { RigidBodyState, createRigidBodyState, integrateRigidBody } from './rigidBody';
 
 export const FIXED_DT = 1 / 240; // 240Hz physics (4.1667ms)
 const GRAVITY = 9.81;
@@ -36,20 +40,30 @@ export class VehicleDynamicsEngine {
   public sessionMode: SessionMode;
   public assists: AssistSettings;
 
-  // Rigid body state (world space: +Y up)
-  private x = 0;
-  private y = 0.35;
-  private z = 0;
-  private vx = 0;
-  private vy = 0;
-  private vz = 0;
+  // Authoritative 6-DOF chassis state. Position/linear velocity are world-space;
+  // angular velocity and inertia are body-space (local +X left, +Y up, +Z forward).
+  private rigidBody: RigidBodyState = createRigidBodyState(1, { x: 1, y: 1, z: 1 });
 
-  private yaw = 0; // rad, 0 = facing +Z, + = left (+X)
-  private pitch = 0; // rad, + = nose down
-  private roll = 0; // rad, + = lean right
-  private yawRate = 0;
-  private pitchRate = 0;
-  private rollRate = 0;
+  private get x(): number { return this.rigidBody.positionWorld.x; }
+  private set x(value: number) { this.rigidBody.positionWorld.x = value; }
+  private get y(): number { return this.rigidBody.positionWorld.y; }
+  private set y(value: number) { this.rigidBody.positionWorld.y = value; }
+  private get z(): number { return this.rigidBody.positionWorld.z; }
+  private set z(value: number) { this.rigidBody.positionWorld.z = value; }
+  private get vx(): number { return this.rigidBody.velocityWorld.x; }
+  private set vx(value: number) { this.rigidBody.velocityWorld.x = value; }
+  private get vy(): number { return this.rigidBody.velocityWorld.y; }
+  private set vy(value: number) { this.rigidBody.velocityWorld.y = value; }
+  private get vz(): number { return this.rigidBody.velocityWorld.z; }
+  private set vz(value: number) { this.rigidBody.velocityWorld.z = value; }
+
+  // Euler values are read-only diagnostic projections of the authoritative quaternion.
+  private get yaw(): number { return quaternionToEulerYXZ(this.rigidBody.orientationBodyToWorld).yaw; }
+  private get pitch(): number { return quaternionToEulerYXZ(this.rigidBody.orientationBodyToWorld).pitch; }
+  private get roll(): number { return quaternionToEulerYXZ(this.rigidBody.orientationBodyToWorld).roll; }
+  private get yawRate(): number { return this.rigidBody.angularVelocityBody.y; }
+  private get pitchRate(): number { return this.rigidBody.angularVelocityBody.x; }
+  private get rollRate(): number { return this.rigidBody.angularVelocityBody.z; }
 
   // 4-wheel state: [FL, FR, RL, RR]
   private wheelOmega: [number, number, number, number] = [0, 0, 0, 0];
@@ -162,31 +176,41 @@ export class VehicleDynamicsEngine {
   }
 
   public resetCar(startSpeedMps = 0): void {
+    const ch = this.carSpec.chassis;
+    this.rigidBody.massKg = ch.massKg;
+    this.rigidBody.inertiaBodyKgM2 = {
+      x: ch.inertiaPitchKgM2,
+      y: ch.inertiaYawKgM2,
+      z: ch.inertiaRollKgM2,
+    };
     const startSample = this.track.samples[0];
+    let spawnUp: Vector3 = { x: 0, y: 1, z: 0 };
+    let spawnForward: Vector3 = { x: 0, y: 0, z: 1 };
     if (this.sessionMode === 'skidpad' || !startSample) {
       this.x = 0;
-      this.y = 0.28;
+      this.y = ch.cgHeightM;
       this.z = 0;
-      this.yaw = 0;
     } else {
-      // Spawn slightly behind start/finish or on grid
+      // Spawn slightly behind start/finish or on grid, aligned to sampled track grade/bank.
       const spawnIdx = (this.track.samples.length - 8) % this.track.samples.length;
       const p = this.track.samples[spawnIdx];
-      this.x = p.x;
-      this.y = p.y + 0.28;
-      this.z = p.z;
-      this.yaw = Math.atan2(p.tx, p.tz);
+      spawnUp = normalize({ x: p.ux, y: p.uy, z: p.uz });
+      spawnForward = normalize({ x: p.tx, y: p.ty, z: p.tz });
+      this.x = p.x + spawnUp.x * ch.cgHeightM;
+      this.y = p.y + spawnUp.y * ch.cgHeightM;
+      this.z = p.z + spawnUp.z * ch.cgHeightM;
       this.trackSampleHint = spawnIdx;
     }
 
-    this.vx = Math.sin(this.yaw) * startSpeedMps;
-    this.vy = 0;
-    this.vz = Math.cos(this.yaw) * startSpeedMps;
-    this.pitch = 0;
-    this.roll = 0;
-    this.yawRate = 0;
-    this.pitchRate = 0;
-    this.rollRate = 0;
+    this.rigidBody.orientationBodyToWorld = quaternionFromSurfaceBasis(spawnUp, spawnForward);
+    this.rigidBody.accelerationWorld = { x: 0, y: 0, z: 0 };
+    this.rigidBody.angularVelocityBody = { x: 0, y: 0, z: 0 };
+    this.rigidBody.angularAccelerationBody = { x: 0, y: 0, z: 0 };
+
+    const forwardWorld = rotateVector(this.rigidBody.orientationBodyToWorld, { x: 0, y: 0, z: 1 });
+    this.rigidBody.velocityWorld = scale(forwardWorld, startSpeedMps);
+    this.rigidBody.angularVelocityBody = { x: 0, y: 0, z: 0 };
+    this.rigidBody.angularAccelerationBody = { x: 0, y: 0, z: 0 };
 
     const wf = startSpeedMps / this.carSpec.chassis.tireRadiusFrontM;
     const wr = startSpeedMps / this.carSpec.chassis.tireRadiusRearM;
@@ -370,18 +394,12 @@ export class VehicleDynamicsEngine {
     }
     this.prevDrsToggle = inputs.drsToggle;
 
-    // Car local basis in horizontal + pitch/roll
-    const cosY = Math.cos(this.yaw);
-    const sinY = Math.sin(this.yaw);
-    // Forward (+Z local) in world XZ: (sinY, 0, cosY)
-    // Left (+X local) in world XZ: (cosY, 0, -sinY)
-    const fwdX = sinY;
-    const fwdZ = cosY;
-    const leftX = cosY;
-    const leftZ = -sinY;
-
-    const vLong = this.vx * fwdX + this.vz * fwdZ;
-    const vLat = this.vx * leftX + this.vz * leftZ;
+    // Body-frame velocity from the full body-to-world attitude quaternion.
+    const bodyToWorld = this.rigidBody.orientationBodyToWorld;
+    const bodyVelocity = inverseRotateVector(bodyToWorld, this.rigidBody.velocityWorld);
+    const angularVelocityBody = this.rigidBody.angularVelocityBody;
+    const vLong = bodyVelocity.z;
+    const vLat = bodyVelocity.x;
     const speedMps = Math.hypot(vLong, vLat);
 
     // Gear shifting (manual or auto-shift with ECU wheelspin upshift lock)
@@ -446,12 +464,11 @@ export class VehicleDynamicsEngine {
     this.prevShiftUp = inputs.shiftUp;
     this.prevShiftDown = inputs.shiftDown;
 
-    // Corner local positions: lever arm from CG is (1 - weightDistFront) to front axle!
+    // Four suspension contact locations are expressed in the chassis frame relative to CG.
     const frontAxleZ = ch.wheelbaseM * (1 - ch.weightDistFrontPct / 100);
     const rearAxleZ = ch.wheelbaseM - frontAxleZ;
     const halfFrontTrack = ch.frontTrackM * 0.5;
     const halfRearTrack = ch.rearTrackM * 0.5;
-
     const cornerLocal: Array<[number, number]> = [
       [halfFrontTrack, frontAxleZ], // FL
       [-halfFrontTrack, frontAxleZ], // FR
@@ -459,7 +476,6 @@ export class VehicleDynamicsEngine {
       [-halfRearTrack, -rearAxleZ], // RR
     ];
 
-    // Calculate dynamic corner compressions & ride heights from body y, pitch, roll and local groundY
     const staticFrontWeight = (ch.massKg * GRAVITY * ch.weightDistFrontPct) / 100;
     const staticRearWeight = ch.massKg * GRAVITY - staticFrontWeight;
     const staticLoads = [
@@ -469,59 +485,84 @@ export class VehicleDynamicsEngine {
       staticRearWeight * 0.5,
     ];
 
-    const cornerGroundY: [number, number, number, number] = [0, 0, 0, 0];
     const cornerSurface: [
       CarPhysicsSnapshot['tires'][0]['surface'],
       CarPhysicsSnapshot['tires'][0]['surface'],
       CarPhysicsSnapshot['tires'][0]['surface'],
       CarPhysicsSnapshot['tires'][0]['surface']
     ] = ['asphalt', 'asphalt', 'asphalt', 'asphalt'];
-
+    const cornerNormalsWorld: [Vector3, Vector3, Vector3, Vector3] = [
+      { x: 0, y: 1, z: 0 },
+      { x: 0, y: 1, z: 0 },
+      { x: 0, y: 1, z: 0 },
+      { x: 0, y: 1, z: 0 },
+    ];
+    const cornerContacts: [boolean, boolean, boolean, boolean] = [true, true, true, true];
     const suspComp: [number, number, number, number] = [0, 0, 0, 0];
     const suspVel: [number, number, number, number] = [0, 0, 0, 0];
-
-    // Static reference CG height offset above track
-    const refCgRideY = 0.28;
-
-    for (let i = 0; i < 4; i++) {
-      const [lx, lz] = cornerLocal[i];
-      const wx = this.x + leftX * lx + fwdX * lz;
-      const wz = this.z + leftZ * lx + fwdZ * lz;
-      const q = this.track.query(wx, wz, this.trackSampleHint);
-      cornerGroundY[i] = q.groundY;
-      cornerSurface[i] = q.surface;
-
-      // Corner vertical position relative to ground
-      // Positive pitch = nose down (-y at +lz); Positive roll = right lean (-y at -lx)
-      const cornerBodyY = this.y - this.pitch * lz + this.roll * lx;
-      const clearanceM = cornerBodyY - q.groundY;
-      // Positive compression when clearance < refCgRideY
-      suspComp[i] = clamp(refCgRideY - clearanceM, -0.06, 0.08);
-      suspVel[i] = (suspComp[i] - this.prevSuspComp[i]) / dt;
-    }
-
-    // Evaluate 4-corner suspension forces
     const normalLoads: [number, number, number, number] = [0, 0, 0, 0];
     const rideHeightsMm: [number, number, number, number] = [0, 0, 0, 0];
     let anyBottoming = false;
 
     for (let i = 0; i < 4; i++) {
+      const [lx, lz] = cornerLocal[i];
+      const offsetWorld = rotateVector(bodyToWorld, { x: lx, y: 0, z: lz });
+      const wx = this.x + offsetWorld.x;
+      const wz = this.z + offsetWorld.z;
+      const query = this.track.query(wx, wz, this.trackSampleHint);
+      const surfaceNormal = normalize({
+        x: query.point.ux,
+        y: query.point.uy,
+        z: query.point.uz,
+      });
+      cornerNormalsWorld[i] =
+        dot(surfaceNormal, surfaceNormal) > 0.5
+          ? surfaceNormal
+          : { x: 0, y: 1, z: 0 };
+      cornerSurface[i] = query.surface;
+
+      const bodyAnchorWorld = {
+        x: this.x + offsetWorld.x,
+        y: this.y + offsetWorld.y,
+        z: this.z + offsetWorld.z,
+      };
+      const groundPoint = { x: wx, y: query.groundY, z: wz };
+      const clearanceM = dot(
+        subtract(bodyAnchorWorld, groundPoint),
+        cornerNormalsWorld[i]
+      );
+      const rawCompressionM = ch.cgHeightM - clearanceM;
+      cornerContacts[i] = rawCompressionM >= -0.06;
+      suspComp[i] = clamp(rawCompressionM, -0.06, 0.08);
+      suspVel[i] = (suspComp[i] - this.prevSuspComp[i]) / dt;
+    }
+
+    // Suspension is the sole tyre normal-load source. Aero is applied to the
+    // chassis wrench below and reaches the tyres through sprung-mass response.
+    for (let i = 0; i < 4; i++) {
+      if (!cornerContacts[i]) {
+        normalLoads[i] = 0;
+        rideHeightsMm[i] =
+          (i < 2 ? this.setup.frontRideHeightMm : this.setup.rearRideHeightMm) -
+          suspComp[i] * 1000;
+        continue;
+      }
       const isFront = i < 2;
-      const oppIdx = i % 2 === 0 ? i + 1 : i - 1;
-      const res = evaluateCornerSuspension(
+      const oppositeIndex = i % 2 === 0 ? i + 1 : i - 1;
+      const result = evaluateCornerSuspension(
         {
           compressionM: suspComp[i],
           compressionVelMps: suspVel[i],
-          oppositeCompressionM: suspComp[oppIdx],
+          oppositeCompressionM: suspComp[oppositeIndex],
           isFront,
           staticRideHeightMm: isFront ? this.setup.frontRideHeightMm : this.setup.rearRideHeightMm,
           setup: this.setup,
         },
         staticLoads[i]
       );
-      normalLoads[i] = res.normalForceN;
-      rideHeightsMm[i] = res.rideHeightMm;
-      if (res.bottomedOut) anyBottoming = true;
+      normalLoads[i] = result.normalForceN;
+      rideHeightsMm[i] = result.rideHeightMm;
+      if (result.bottomedOut) anyBottoming = true;
     }
     this.prevSuspComp = suspComp;
 
@@ -532,7 +573,7 @@ export class VehicleDynamicsEngine {
     const aero = evaluateAerodynamics({
       spec: this.carSpec.aero,
       setup: this.setup,
-      speedMps: vLong,
+      speedMps: Math.hypot(bodyVelocity.x, bodyVelocity.y, bodyVelocity.z),
       frontRideHeightMm: avgFrontRH,
       rearRideHeightMm: avgRearRH,
       pitchRad: this.pitch,
@@ -546,16 +587,9 @@ export class VehicleDynamicsEngine {
 
     if (aero.floorBottoming) anyBottoming = true;
 
-    // Distribute aero downforce onto corner normal loads for tire grip + vertical body equation
-    // Also include quasi-static pitch/roll load coupling for crisp responsiveness
-    const aeroPerFront = aero.downforceFrontN * 0.5;
-    const aeroPerRear = aero.downforceRearN * 0.5;
-    const tireNormalLoads: [number, number, number, number] = [
-      Math.max(0, normalLoads[0] + aeroPerFront * 0.25),
-      Math.max(0, normalLoads[1] + aeroPerFront * 0.25),
-      Math.max(0, normalLoads[2] + aeroPerRear * 0.25),
-      Math.max(0, normalLoads[3] + aeroPerRear * 0.25),
-    ];
+    // Front/rear aero is not added a second time to tyre loads. It acts on the
+    // chassis at its aerodynamic centres and is transmitted through the suspension.
+    const tireNormalLoads: [number, number, number, number] = [...normalLoads];
 
     // Steering geometry (Ackermann + speed-sensitive Steering Assist if enabled)
     let effectiveSteer = this.smoothedSteer;
@@ -626,9 +660,13 @@ export class VehicleDynamicsEngine {
     const frontBrakeBias = this.setup.brakeBiasFront / 100;
     const brakeInput = clamp(inputs.brake, 0, 1);
 
-    let totalFxLocal = 0;
-    let totalFyLocal = 0;
-    let totalYawTorque = 0;
+    const forceAccumulator = createForceAccumulator();
+    addWorldForceAtBodyPoint(
+      forceAccumulator,
+      bodyToWorld,
+      { x: 0, y: -ch.massKg * GRAVITY, z: 0 },
+      { x: 0, y: 0, z: 0 }
+    );
     let totalSelfAligningMz = 0;
     let absActive = false;
     let maxKerbRumble = 0;
@@ -644,19 +682,31 @@ export class VehicleDynamicsEngine {
       const isFront = i < 2;
       const rTire = tireRadii[i];
 
-      // Corner velocity in car local frame (+X left, +Z forward)
-      // v_corner = v_cg + omega_yaw x r_corner
-      // omega = (0, yawRate, 0), r = (lx, 0, lz) -> omega x r = (yawRate * lz, 0, -yawRate * lx)
-      const vcLeft = vLat + this.yawRate * lz;
-      const vcFwd = vLong - this.yawRate * lx;
-
-      const delta = steerAngles[i];
-      const cD = Math.cos(delta);
-      const sD = Math.sin(delta);
-      // Wheel forward axis in car local: (sin(delta), cos(delta))
-      // Wheel left axis in car local: (cos(delta), -sin(delta))
-      const vwFwd = vcFwd * cD + vcLeft * sD;
-      const vwLeft = vcLeft * cD - vcFwd * sD;
+      const contactOffsetBody: Vector3 = { x: lx, y: -ch.cgHeightM, z: lz };
+      const contactVelocityBody = add(
+        bodyVelocity,
+        cross(angularVelocityBody, contactOffsetBody)
+      );
+      const contactVelocityWorld = rotateVector(bodyToWorld, contactVelocityBody);
+      const steer = steerAngles[i];
+      const rawWheelForwardWorld = rotateVector(bodyToWorld, {
+        x: Math.sin(steer),
+        y: 0,
+        z: Math.cos(steer),
+      });
+      const surfaceNormalWorld = cornerNormalsWorld[i];
+      const projectedForwardWorld = subtract(
+        rawWheelForwardWorld,
+        scale(surfaceNormalWorld, dot(rawWheelForwardWorld, surfaceNormalWorld))
+      );
+      const projectedWheelForward = normalize(projectedForwardWorld);
+      const safeWheelForwardWorld =
+        dot(projectedWheelForward, projectedWheelForward) > 0.5
+          ? projectedWheelForward
+          : normalize(rotateVector(bodyToWorld, { x: 0, y: 0, z: 1 }));
+      const wheelLeftWorld = normalize(cross(surfaceNormalWorld, safeWheelForwardWorld));
+      const vwFwd = dot(contactVelocityWorld, safeWheelForwardWorld);
+      const vwLeft = dot(contactVelocityWorld, wheelLeftWorld);
 
       const wheelSurfaceSpeed = this.wheelOmega[i] * rTire;
       const denomSpeed = Math.max(2.5, Math.abs(vwFwd));
@@ -686,18 +736,28 @@ export class VehicleDynamicsEngine {
         totalSelfAligningMz += tireRes.mz;
       }
 
-      // Apply forces in car local frame
+      // Contact normal and combined-slip tyre forces form one world-space force.
+      // Applying it at the contact point accumulates Fx, Fy, Fz and all chassis
+      // moments through the same r x F operation.
       const fxTire = tireRes.fx - Math.sign(vwFwd) * tireRes.rollingDragN;
       const fyTire = tireRes.fy;
-
-      const fxCar = fxTire * sD + fyTire * cD; // local +X (left)
-      const fzCar = fxTire * cD - fyTire * sD; // local +Z (forward)
-
-      totalFyLocal += fxCar; // lateral (+X left)
-      totalFxLocal += fzCar; // longitudinal (+Z forward)
-
-      // Yaw torque around +Y: r x F = (lx, 0, lz) x (fxCar, 0, fzCar) -> Y component = lz * fxCar - lx * fzCar
-      totalYawTorque += lz * fxCar - lx * fzCar;
+      const contactForceWorld = add(
+        add(
+          scale(safeWheelForwardWorld, fxTire),
+          scale(wheelLeftWorld, fyTire)
+        ),
+        scale(surfaceNormalWorld, normalLoads[i])
+      );
+      addWorldForceAtBodyPoint(
+        forceAccumulator,
+        bodyToWorld,
+        contactForceWorld,
+        contactOffsetBody
+      );
+      addBodyTorque(
+        forceAccumulator,
+        inverseRotateVector(bodyToWorld, scale(surfaceNormalWorld, tireRes.mz))
+      );
 
       // Wheel angular velocity update
       const driveTorque = i === 2 ? ptOut.torqueLeftNm : i === 3 ? ptOut.torqueRightNm : 0;
@@ -711,7 +771,7 @@ export class VehicleDynamicsEngine {
       }
 
       const brakeSign = this.wheelOmega[i] > 0.2 ? -1 : this.wheelOmega[i] < -0.2 ? 1 : 0;
-      const netWheelTorque = driveTorque + brakeSign * cornerBrakeNm - tireRes.fx * rTire;
+      const netWheelTorque = driveTorque + brakeSign * cornerBrakeNm - fxTire * rTire;
       const reflectedInertia =
         !isFront && this.gear !== 0
           ? WHEEL_INERTIA + 0.10 * currentRatio * currentRatio * 0.5
@@ -754,76 +814,51 @@ export class VehicleDynamicsEngine {
       this.tireWear[i] = therm.wearPct;
     }
 
-    // Aero drag opposes forward motion
-    const dragForceZ = -Math.sign(vLong) * aero.dragN;
-    const netLongForceN = totalFxLocal + dragForceZ;
-    const netLatForceN = totalFyLocal;
-
-    // Planar accelerations + Track slope gravity component
-    const slopeGravityLong = -ch.massKg * GRAVITY * (cgQuery.point.tx * fwdX + cgQuery.point.tz * fwdZ) * cgQuery.point.ty;
-    const bankGravityLat = ch.massKg * GRAVITY * Math.sin(cgQuery.point.bankingRad);
-
-    const aLong = (netLongForceN + slopeGravityLong) / ch.massKg;
-    const aLat = (netLatForceN + bankGravityLat) / ch.massKg;
-
-    // World velocity integration
-    const axWorld = fwdX * aLong + leftX * aLat;
-    const azWorld = fwdZ * aLong + leftZ * aLat;
-
-    this.vx += axWorld * dt;
-    this.vz += azWorld * dt;
-    this.x += this.vx * dt;
-    this.z += this.vz * dt;
-
-    // Vertical + Pitch + Roll sprung body dynamics
-    const totalSuspUp = normalLoads[0] + normalLoads[1] + normalLoads[2] + normalLoads[3];
-    const totalDownward = ch.massKg * GRAVITY + aero.totalDownforceN - aero.porpoisingForceN;
-    const ay = (totalSuspUp - totalDownward) / ch.massKg;
-    this.vy += ay * dt;
-    this.y += this.vy * dt;
-
-    // Clamp CG y near ground surface smoothly to prevent numerical tunneling on hard bumps
-    const minCgY = cgQuery.groundY + 0.16;
-    if (this.y < minCgY) {
-      this.y = minCgY;
-      if (this.vy < 0) this.vy = 0;
+    // Drag opposes the body-relative airflow vector.
+    const airspeed = Math.hypot(bodyVelocity.x, bodyVelocity.y, bodyVelocity.z);
+    if (airspeed > 1e-6 && aero.dragN > 0) {
+      addBodyForce(
+        forceAccumulator,
+        scale(bodyVelocity, -aero.dragN / airspeed)
+      );
     }
 
-    // Pitch torque: longitudinal weight transfer (-h_cg * mass * aLong squats rear on accel) + suspension restoring pitch moment + aero pitch balance
-    const pitchSuspTorque =
-      (normalLoads[2] + normalLoads[3]) * rearAxleZ -
-      (normalLoads[0] + normalLoads[1]) * frontAxleZ;
-    const pitchWeightTransfer = -ch.massKg * aLong * ch.cgHeightM;
-    const pitchAeroMoment = aero.downforceRearN * rearAxleZ - aero.downforceFrontN * frontAxleZ;
-    const pitchAlpha =
-      (pitchSuspTorque + pitchWeightTransfer + pitchAeroMoment - this.pitchRate * 4200) /
-      ch.inertiaPitchKgM2;
-    this.pitchRate += pitchAlpha * dt;
-    this.pitch = clamp(this.pitch + this.pitchRate * dt, -0.08, 0.08);
-
-    // Roll torque: lateral weight transfer (h_cg * mass * aLat) + suspension roll restoring moment
-    // Turning left (aLat > 0) pushes CG right (-X), creating +roll (lean right)
-    const rollSuspTorque =
-      (normalLoads[1] + normalLoads[3]) * halfFrontTrack -
-      (normalLoads[0] + normalLoads[2]) * halfFrontTrack;
-    const rollWeightTransfer = ch.massKg * aLat * ch.cgHeightM;
-    const rollAlpha =
-      (rollWeightTransfer - rollSuspTorque - this.rollRate * 3400) / ch.inertiaRollKgM2;
-    this.rollRate += rollAlpha * dt;
-    this.roll = clamp(this.roll + this.rollRate * dt, -0.09, 0.09);
-
-    // Yaw dynamics (with aerodynamic & tire yaw-rate damping)
-    const yawDamping = 480 + speedMps * 14;
-    const yawAlpha = (totalYawTorque - this.yawRate * yawDamping) / ch.inertiaYawKgM2;
-    this.yawRate += yawAlpha * dt;
-    this.yaw += this.yawRate * dt;
-
-    // Gentle low-speed stop clamping so car doesn't creep when stopped with brake held
-    if (brakeInput > 0.3 && throttleCmd < 0.05 && speedMps < 0.25) {
-      this.vx *= 0.9;
-      this.vz *= 0.9;
-      this.yawRate *= 0.85;
+    // Apply front/rear downforce at their axle centres. Pitch/roll moments
+    // emerge from the accumulated force application points, not correction terms.
+    addWorldForceAtBodyPoint(
+      forceAccumulator,
+      bodyToWorld,
+      { x: 0, y: -aero.downforceFrontN, z: 0 },
+      { x: 0, y: 0, z: frontAxleZ }
+    );
+    addWorldForceAtBodyPoint(
+      forceAccumulator,
+      bodyToWorld,
+      { x: 0, y: -aero.downforceRearN, z: 0 },
+      { x: 0, y: 0, z: -rearAxleZ }
+    );
+    if (aero.porpoisingForceN > 0) {
+      addWorldForceAtBodyPoint(
+        forceAccumulator,
+        bodyToWorld,
+        { x: 0, y: aero.porpoisingForceN, z: 0 },
+        { x: 0, y: 0, z: 0 }
+      );
     }
+
+    integrateRigidBody(this.rigidBody, forceAccumulator, dt);
+
+    // Acceleration telemetry is projected into the body axes used by HUD/telemetry.
+    const accelerationBody = inverseRotateVector(
+      bodyToWorld,
+      this.rigidBody.accelerationWorld
+    );
+    const aLong = accelerationBody.z;
+    const aLat = accelerationBody.x;
+    const aVert = accelerationBody.y;
+    this.lastAccelLongG = aLong / GRAVITY;
+    this.lastAccelLatG = aLat / GRAVITY;
+    this.lastAccelVertG = aVert / GRAVITY;
 
     // Wall / barrier boundary containment (track halfWidth + 14m)
     const maxLatBound = cgQuery.point.width * 0.5 + 13.5;
@@ -1048,18 +1083,12 @@ export class VehicleDynamicsEngine {
     deltaToBestS = 0,
     trafficCars: CarPhysicsSnapshot['trafficCars'] = []
   ): void {
-    // Compose Euler YXZ (yaw around Y, pitch around X, roll around Z) into quaternion
-    const cy = Math.cos(this.yaw * 0.5);
-    const sy = Math.sin(this.yaw * 0.5);
-    const cp = Math.cos(this.pitch * 0.5);
-    const sp = Math.sin(this.pitch * 0.5);
-    const cr = Math.cos(this.roll * 0.5);
-    const sr = Math.sin(this.roll * 0.5);
-
-    const qx = cy * sp * cr + sy * cp * sr;
-    const qy = sy * cp * cr - cy * sp * sr;
-    const qz = cy * cp * sr - sy * sp * cr;
-    const qw = cy * cp * cr + sy * sp * sr;
+    // Snapshot attitude is copied from the integrated authoritative quaternion.
+    const orientation = this.rigidBody.orientationBodyToWorld;
+    const qx = orientation.x;
+    const qy = orientation.y;
+    const qz = orientation.z;
+    const qw = orientation.w;
 
     const batCap = Math.max(0.001, this.carSpec.powertrain.hybrid.batteryCapacityMj);
 
@@ -1069,7 +1098,7 @@ export class VehicleDynamicsEngine {
       pos: [this.x, this.y, this.z],
       quat: [qx, qy, qz, qw],
       vel: [this.vx, this.vy, this.vz],
-      angVel: [this.pitchRate, this.yawRate, this.rollRate],
+      angVel: [this.rigidBody.angularVelocityBody.x, this.rigidBody.angularVelocityBody.y, this.rigidBody.angularVelocityBody.z],
       speedMps,
       speedKph: speedMps * 3.6,
       accelLongG: this.lastAccelLongG,
@@ -1114,6 +1143,7 @@ export class VehicleDynamicsEngine {
         pressurePsi: this.tirePressure[i],
         wearPct: this.tireWear[i],
         surface: surfaces[i],
+        contact: loads[i] > 0,
         rideHeightMm: rideHeightsMm[i],
         suspensionCompressionM: suspComp[i],
         wheelAngularVelRadS: this.wheelOmega[i],
