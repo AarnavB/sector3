@@ -86,12 +86,13 @@ export const F1Hud: React.FC<F1HudProps> = ({
 }) => {
   const minimapPath = useMemo(() => {
     const pts = trackSpec.sampledPoints ?? [];
+    const pitPoints = trackSpec.canonicalLayout?.pitLane?.centreline ?? [];
     if (pts.length < 4 || trackSpec.id === 'skidpad') return null;
     let minX = Infinity,
       maxX = -Infinity,
       minZ = Infinity,
       maxZ = -Infinity;
-    for (const p of pts) {
+    for (const p of [...pts, ...pitPoints]) {
       if (p.x < minX) minX = p.x;
       if (p.x > maxX) maxX = p.x;
       if (p.z < minZ) minZ = p.z;
@@ -170,7 +171,13 @@ export const F1Hud: React.FC<F1HudProps> = ({
         `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
       ).join(' ');
     });
-    return { d: centerPath, roadOutline, toSvg, sectorMarkers, startFinish, drsPaths };
+    const pitLanePath = pitPoints.length > 1
+      ? pitPoints.map((point, idx) => {
+          const [x, y] = toSvg(point.x, point.z);
+          return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+        }).join(' ')
+      : null;
+    return { d: centerPath, roadOutline, toSvg, sectorMarkers, startFinish, drsPaths, pitLanePath };
   }, [trackSpec]);
 
   const rpmFrac = snapshot
@@ -360,6 +367,16 @@ export const F1Hud: React.FC<F1HudProps> = ({
                     stroke="#ffffff"
                     strokeWidth="2"
                   />
+                  {minimapPath.pitLanePath && (
+                    <path
+                      d={minimapPath.pitLanePath}
+                      fill="none"
+                      stroke="#f59e0b"
+                      strokeWidth="1.8"
+                      strokeDasharray="3 2"
+                      strokeLinecap="round"
+                    />
+                  )}
                   <path
                     d={minimapPath.d}
                     fill="none"
