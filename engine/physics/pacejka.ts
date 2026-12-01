@@ -124,6 +124,10 @@ export interface TireEvalInput {
   wearPct: number;
   speedMps: number;
   isRear: boolean;
+  /** Optional calibrated road-material friction cap at current surface wetness. */
+  surfaceFrictionCoefficient?: number;
+  /** Optional calibrated additional surface rolling-resistance coefficient. */
+  surfaceRollingResistanceCoefficient?: number;
 }
 
 export interface TireEvalOutput {
@@ -232,10 +236,13 @@ export function evaluatePacejkaTire(input: TireEvalInput): TireEvalOutput {
   const surfaceMult = SURFACE_FRICTION_MULTIPLIER[input.surface];
   const rearScale = input.isRear ? 1.08 : 1.0;
 
-  const muPeak = Math.max(
-    0.2,
-    weatherMu * loadSensitivity * thermalFactor * pressureFactor * wearFactor * surfaceMult * rearScale
-  );
+  const tyreMuPeak =
+    weatherMu * loadSensitivity * thermalFactor * pressureFactor * wearFactor * surfaceMult * rearScale;
+  const materialMuCap =
+    input.surfaceFrictionCoefficient !== undefined && Number.isFinite(input.surfaceFrictionCoefficient)
+      ? Math.max(0, input.surfaceFrictionCoefficient)
+      : Infinity;
+  const muPeak = Math.max(0.05, Math.min(tyreMuPeak, materialMuCap));
 
   // Pacejka Magic Formula: y = D * sin(C * atan(B*x - E*(B*x - atan(B*x))))
   const kappa = clamp(input.slipRatio, -1.5, 1.5);
@@ -276,10 +283,14 @@ export function evaluatePacejkaTire(input: TireEvalInput): TireEvalOutput {
   const lateralSlipSpeed = Math.abs(Math.tan(clamp(input.slipAngleRad, -1.2, 1.2))) * referenceSpeed;
   const frictionPowerW = Math.abs(fx) * longitudinalSlipSpeed + Math.abs(fy) * lateralSlipSpeed;
 
+  const rollingCoefficient =
+    input.surfaceRollingResistanceCoefficient !== undefined &&
+    Number.isFinite(input.surfaceRollingResistanceCoefficient)
+      ? c.rollingResistCoeff + Math.max(0, input.surfaceRollingResistanceCoefficient)
+      : c.rollingResistCoeff * SURFACE_ROLLING_DRAG_MULT[input.surface];
   const rollingDragN =
     fz *
-    c.rollingResistCoeff *
-    SURFACE_ROLLING_DRAG_MULT[input.surface] *
+    rollingCoefficient *
     (1 + 0.004 * Math.max(0, input.speedMps - 20)) *
     clamp(c.optimalPressurePsi / Math.max(14, input.pressurePsi), 0.85, 1.3);
 
