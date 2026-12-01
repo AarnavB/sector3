@@ -294,6 +294,32 @@ function runTrackSpatialTests(): void {
     sectorPoint.z - tangentZ * 5,
     sectorS
   ) === null, 'reverse pass through a sector line is rejected');
+  const reverseCrossing = index.crossedLine(
+    sectorPoint.x + tangentX * 5,
+    sectorPoint.z + tangentZ * 5,
+    sectorPoint.x - tangentX * 5,
+    sectorPoint.z - tangentZ * 5,
+    sectorS,
+    'reverse'
+  );
+  assert(reverseCrossing !== null, 'configured reverse-direction line crossing is detected');
+  const bidirectionalCrossing = index.crossedLine(
+    sectorPoint.x + tangentX * 5,
+    sectorPoint.z + tangentZ * 5,
+    sectorPoint.x - tangentX * 5,
+    sectorPoint.z - tangentZ * 5,
+    sectorS,
+    'both'
+  );
+  assert(bidirectionalCrossing !== null, 'bidirectional line accepts a reverse crossing');
+  assert(index.crossedLine(
+    sectorPoint.x - tangentX * 5,
+    sectorPoint.z - tangentZ * 5,
+    sectorPoint.x + tangentX * 5,
+    sectorPoint.z + tangentZ * 5,
+    sectorS,
+    'reverse'
+  ) === null, 'reverse-only line rejects a forward crossing');
 
   const startLinePoint = index.positionAtS(0);
   const startTangentLength = Math.hypot(startLinePoint.tx, startLinePoint.tz);
