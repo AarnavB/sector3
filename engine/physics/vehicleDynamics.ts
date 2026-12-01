@@ -763,6 +763,9 @@ export class VehicleDynamicsEngine {
       ersBoostRequested: inputs.ersBoost,
       shiftTimerS: this.shiftTimerS,
       pitLimiterActive: this.pitLimiterActive,
+      pitSpeedLimitKph:
+        this.track.spec.canonicalLayout?.pitLane?.speedLimitKph ??
+        this.track.spec.pitSpeedLimitKph,
     });
     this.turboBoostBar = ptOut.turboBoostBar;
     this.ersBatteryMj = ptOut.ersBatteryMj;
