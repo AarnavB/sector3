@@ -63,7 +63,6 @@ export interface AeroEvalOutput extends AeroTelemetry {
   diffuserCenterBodyM: [number, number, number];
 }
 
-const DEG = Math.PI / 180;
 const RAD = 180 / Math.PI;
 const EPSILON = 1e-9;
 
@@ -206,6 +205,10 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
     1
   ) * (spec.activeAeroMode === 'xz_active' ? 1 : 0);
 
+  // Chassis pitch/roll are already represented here: world-relative airflow is
+  // transformed into body axes by VehicleDynamicsEngine before this evaluation.
+  // Per-corner ride heights likewise encode chassis pitch, roll and static rake
+  // for the floor map; do not apply a second attitude multiplier here.
   const yawAngleRad = Math.atan2(relativeAir.x, Math.max(EPSILON, Math.hypot(relativeAir.y, relativeAir.z)));
   const alphaAngleDeg = Math.atan2(relativeAir.y, Math.max(EPSILON, Math.abs(relativeAir.z))) * RAD;
   const yawCos = Math.max(0, Math.cos(yawAngleRad));
@@ -331,11 +334,14 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
   const totalDownforceN = downforceFrontN + downforceRearN;
 
   const dragAreas = spec.dragAreas;
-  const bodyCdA = dragAreas
-    ? Math.max(0, finite(dragAreas.bodyCdA, 0))
-    : Math.max(0, finite(spec.baseDragAreaCdA, 0));
+  const legacyInstallationCdA = Math.max(0, finite(spec.baseDragAreaCdA, 0));
   const wheelCdA = Math.max(0, finite(dragAreas?.exposedWheelsCdA, 0));
   const coolingCdA = Math.max(0, finite(dragAreas?.coolingCdA, 0));
+  // Unspecified body area is the residual legacy installation CdA after any
+  // explicitly configured wheel/cooling components have been accounted for.
+  const bodyCdA = dragAreas
+    ? Math.max(0, finite(dragAreas.bodyCdA, Math.max(0, legacyInstallationCdA - wheelCdA - coolingCdA)))
+    : legacyInstallationCdA;
   const wingCdA = frontWingCdA + rearWingCdA;
   // Finite-wing induced drag: CL² × S / (π × AR × e), using effective C×A as the lift-area proxy.
   // Defaults are generic provisional geometry, not measured values for any car era.
