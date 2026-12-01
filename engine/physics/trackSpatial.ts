@@ -586,6 +586,7 @@ export class TrackSpatialIndex {
     let bestT = 0;
     let bestDistanceSq = Infinity;
     let bestX = 0;
+    let bestY = 0;
     let bestZ = 0;
 
     const evaluateSegment = (segmentIndex: number): void => {
@@ -596,12 +597,18 @@ export class TrackSpatialIndex {
       const b = this.samples[(segmentIndex + 1) % n];
       const dx = b.x - a.x;
       const dz = b.z - a.z;
-      const denominator = dx * dx + dz * dz;
+      const dy = b.y - a.y;
+      const useHeight = worldY !== undefined;
+      const denominator = dx * dx + dz * dz + (useHeight ? dy * dy : 0);
+      const projection =
+        (x - a.x) * dx +
+        (z - a.z) * dz +
+        (useHeight ? ((worldY as number) - a.y) * dy : 0);
       const t = denominator > 1e-10
-        ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / denominator))
+        ? Math.max(0, Math.min(1, projection / denominator))
         : 0;
       const px = a.x + dx * t;
-      const py = a.y + (b.y - a.y) * t;
+      const py = a.y + dy * t;
       const pz = a.z + dz * t;
       const ex = x - px;
       const ey = worldY === undefined ? 0 : worldY - py;
@@ -612,6 +619,7 @@ export class TrackSpatialIndex {
         bestSegment = segmentIndex;
         bestT = t;
         bestX = px;
+        bestY = py;
         bestZ = pz;
       }
     };
@@ -681,10 +689,17 @@ export class TrackSpatialIndex {
     const sampleIndex = bestT < 0.5 ? bestSegment : bIndex;
 
     const offsetX = x - bestX;
+    const offsetY = worldY === undefined ? 0 : (worldY as number) - bestY;
     const offsetZ = z - bestZ;
-    const lateralXZLengthSq = point.nx * point.nx + point.nz * point.nz;
-    const lateralOffsetM = lateralXZLengthSq > 1e-8
-      ? (offsetX * point.nx + offsetZ * point.nz) / lateralXZLengthSq
+    const lateralLengthSq = worldY === undefined
+      ? point.nx * point.nx + point.nz * point.nz
+      : point.nx * point.nx + point.ny * point.ny + point.nz * point.nz;
+    const lateralOffsetM = lateralLengthSq > 1e-8
+      ? (
+          offsetX * point.nx +
+          (worldY === undefined ? 0 : offsetY * point.ny) +
+          offsetZ * point.nz
+        ) / lateralLengthSq
       : 0;
 
     const halfWidth = point.width * 0.5;
