@@ -21,6 +21,12 @@ const SKIDPAD_SPEC: TrackSpec = {
   pitLaneExitFrac: 0.01,
   pitSpeedLimitKph: 80,
   lapRecordDisplay: 'N/A (Skidpad)',
+  geometryProvenance: {
+    method: 'synthetic-test',
+    confidence: 'synthetic',
+    sourceName: 'Sector3 dynamics proving-ground fixture',
+    notes: 'Synthetic rectangular test surface used by the skidpad mode. It is not a surveyed circuit or a geometrically accurate skidpad layout.',
+  },
   nodes: [
     { x: 0, y: 0, z: 0, width: 400, bankingDeg: 0, kerbLeft: false, kerbRight: false, runoffLeft: 'tarmac', runoffRight: 'tarmac' },
     { x: 0, y: 0, z: 200, width: 400, bankingDeg: 0, kerbLeft: false, kerbRight: false, runoffLeft: 'tarmac', runoffRight: 'tarmac' },
