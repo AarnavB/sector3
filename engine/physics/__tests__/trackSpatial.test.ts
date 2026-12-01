@@ -113,6 +113,19 @@ function runTrackSpatialTests(): void {
   const invalidValidation = validateCanonicalTrackLayout(invalidCanonical);
   assert(!invalidValidation.valid && invalidValidation.errors.some((error) => error.includes('widths must be positive')),
     'malformed road widths fail canonical source validation with an actionable message');
+
+  const bowTieLayout = {
+    ...canonicalSpec.canonicalLayout,
+    centreline: canonicalSpec.canonicalLayout.centreline.map((point, index) => ({
+      ...point,
+      x: [0, 10, 0, 10][index],
+      y: 0,
+      z: [0, 10, 10, 0][index],
+    })),
+  };
+  const bowTieValidation = validateCanonicalTrackLayout(bowTieLayout);
+  assert(!bowTieValidation.valid && bowTieValidation.errors.some((error) => error.includes('same-grade self-intersection')),
+    'same-grade crossing centreline segments fail canonical layout validation');
   const canonicalIndex = new TrackSpatialIndex(canonicalSpec);
   assert(canonicalIndex.samples.every((p) => p.roadSurfaceId === 'asphalt-default'),
     'runtime samples retain stable surface IDs from the canonical layout');
