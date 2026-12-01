@@ -185,6 +185,12 @@ export function compileCircuit(bp: CompactCircuitBlueprint): TrackSpec {
     pitLaneExitFrac: 0.08,
     pitSpeedLimitKph: 80,
     lapRecordDisplay: bp.lapRecordDisplay,
+    geometryProvenance: {
+      method: 'manual-reconstruction',
+      confidence: 'provisional',
+      sourceName: 'Sector3 compact circuit blueprint',
+      notes: 'Hand-authored straight/turn segments are closed and plan-view scaled to the declared circuit length. No surveyed centreline, elevation dataset, official map coordinates or source licence is included in this blueprint. This geometry is a playable provisional reconstruction, not a verified reproduction.',
+    },
     nodes,
   };
 }
