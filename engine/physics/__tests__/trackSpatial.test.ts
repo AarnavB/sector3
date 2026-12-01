@@ -41,6 +41,19 @@ function runTrackSpatialTests(): void {
   assert(index.samples.length >= 80, 'closed centreline should produce a valid sampled circuit');
   assert(index.totalLengthM > 300, '3D arc length should be finite and nontrivial');
 
+  // Frames must remain orthonormal and must not flip along the closed loop.
+  for (let i = 0; i < index.samples.length; i++) {
+    const p = index.samples[i];
+    near(Math.hypot(p.tx, p.ty, p.tz), 1, 1e-6, 'track tangent is unit length');
+    near(Math.hypot(p.nx, p.ny, p.nz), 1, 1e-6, 'track lateral is unit length');
+    near(Math.hypot(p.ux, p.uy, p.uz), 1, 1e-6, 'track up is unit length');
+    near(p.tx * p.nx + p.ty * p.ny + p.tz * p.nz, 0, 1e-5, 'tangent and lateral are orthogonal');
+    near(p.tx * p.ux + p.ty * p.uy + p.tz * p.uz, 0, 1e-5, 'tangent and up are orthogonal');
+    const next = index.samples[(i + 1) % index.samples.length];
+    const frameDot = p.nx * next.nx + p.ny * next.ny + p.nz * next.nz;
+    assert(frameDot > -0.25, 'parallel-transport frame must not flip between adjacent samples');
+  }
+
   const sampleIndex = Math.floor(index.samples.length * 0.17);
   const sample = index.samples[sampleIndex];
   const query = index.query(sample.x + sample.nx * 2.0, sample.z + sample.nz * 2.0, sampleIndex);
