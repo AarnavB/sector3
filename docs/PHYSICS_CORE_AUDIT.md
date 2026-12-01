@@ -200,3 +200,14 @@ The worker, powertrain, Pacejka, aero evaluator, audio system, HUD, and snapshot
 ### Calibration conclusion
 
 This change establishes a more coherent rigid-body force path and quaternion authority. It does **not** establish professionally calibrated or measured Formula 1 fidelity. The existing chassis, tyre, aero, suspension and powertrain parameters must be calibrated against licensed or otherwise credible vehicle-specific datasets before such a claim is justified.
+
+
+### Observed deployment status
+
+GitHub reported the Vercel deployment for commit `32e68a3e488031be990fbda20a3fd69103a5a08b` as **failure**. Its status description requests:
+
+```bash
+npx vercel inspect dpl_35FVwgj3M26r11GbVj2bDSkU5eko --logs
+```
+
+The deployment details page and logs were not accessible through the available GitHub/web connection, so the failure cause is unknown and is not attributed to a specific source-code error. No GitHub Actions workflow runs were associated with the commit. The execution environment could not clone the repository because DNS resolution for `github.com` failed; consequently `npm ci`, `npm run typecheck`, `npm run test:physics`, `npm run test:graphics`, `npm run test:audio`, and `npm run build` were not executed locally.
