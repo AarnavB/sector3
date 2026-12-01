@@ -2,14 +2,15 @@
 
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { LapRecord } from '@/engine/types';
+import { CarPhysicsSnapshot, LapRecord } from '@/engine/types';
 
 interface TelemetryViewerProps {
   laps: LapRecord[];
+  snapshot: CarPhysicsSnapshot | null;
   onClose: () => void;
 }
 
-export const TelemetryViewer: React.FC<TelemetryViewerProps> = ({ laps, onClose }) => {
+export const TelemetryViewer: React.FC<TelemetryViewerProps> = ({ laps, snapshot, onClose }) => {
   const [selectedIdx, setSelectedIdx] = useState(laps.length > 0 ? laps.length - 1 : 0);
   const lap = laps[selectedIdx] ?? null;
 
@@ -45,6 +46,42 @@ export const TelemetryViewer: React.FC<TelemetryViewerProps> = ({ laps, onClose 
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {snapshot && (
+          <section className="mb-4 max-h-64 overflow-y-auto rounded-xl border border-cyan-500/30 bg-black/50 p-3 font-mono text-[11px]">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold tracking-wider text-f1-cyan">LIVE AERO INSPECTOR · PHYSICS WORKER SNAPSHOT</span>
+              <span className="text-slate-400">t={snapshot.simTime.toFixed(3)}s · ρ={snapshot.aero.dynamicPressurePa > 0 ? (snapshot.aero.dynamicPressurePa * 2 / Math.max(1e-6, snapshot.aero.relativeAirSpeedMps ** 2)).toFixed(3) : '—'} kg/m³</span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-5 gap-y-1.5 md:grid-cols-4">
+              <div>Relative air: <b className="text-white">{snapshot.aero.relativeAirSpeedMps.toFixed(1)} m/s</b></div>
+              <div>Dynamic pressure: <b className="text-white">{snapshot.aero.dynamicPressurePa.toFixed(0)} Pa</b></div>
+              <div>Total downforce: <b className="text-white">{snapshot.aero.totalDownforceN.toFixed(0)} N</b></div>
+              <div>Balance: <b className="text-white">{snapshot.aero.aeroBalanceFrontPct.toFixed(1)}% F</b></div>
+              <div>Front axle: <b className="text-white">{snapshot.aero.downforceFrontN.toFixed(0)} N</b></div>
+              <div>Rear axle: <b className="text-white">{snapshot.aero.downforceRearN.toFixed(0)} N</b></div>
+              <div>Drag: <b className="text-white">{snapshot.aero.dragN.toFixed(0)} N</b></div>
+              <div>CdA: <b className="text-white">{snapshot.aero.dragAreaCdA.toFixed(3)} m²</b></div>
+              <div>Front wing: <b className="text-white">{snapshot.aero.frontWingDownforceN.toFixed(0)} N</b></div>
+              <div>Rear wing: <b className="text-white">{snapshot.aero.rearWingDownforceN.toFixed(0)} N</b></div>
+              <div>Floor F/R: <b className="text-white">{snapshot.aero.floorFrontDownforceN.toFixed(0)} / {snapshot.aero.floorRearDownforceN.toFixed(0)} N</b></div>
+              <div>Body F/R: <b className="text-white">{snapshot.aero.bodyFrontDownforceN.toFixed(0)} / {snapshot.aero.bodyRearDownforceN.toFixed(0)} N</b></div>
+              <div>Floor RH F/R: <b className="text-white">{snapshot.aero.frontRideHeightMm.toFixed(1)} / {snapshot.aero.rearRideHeightMm.toFixed(1)} mm</b></div>
+              <div>Floor response F/R: <b className="text-white">{snapshot.aero.floorPerformanceFront.toFixed(2)} / {snapshot.aero.floorPerformanceRear.toFixed(2)}</b></div>
+              <div>Wake / losses: <b className="text-white">{(snapshot.aero.dirtyAirIntensity * 100).toFixed(0)}% · {(snapshot.aero.dirtyAirFrontLoss * 100).toFixed(0)} / {(snapshot.aero.dirtyAirRearLoss * 100).toFixed(0)}%</b></div>
+              <div>DRS / active: <b className="text-white">{(snapshot.aero.drsDeployment * 100).toFixed(0)} / {(snapshot.aero.activeAeroDeployment * 100).toFixed(0)}%</b></div>
+              <div>Drag components: <b className="text-white">{snapshot.aero.bodyDragN.toFixed(0)} / {snapshot.aero.exposedWheelDragN.toFixed(0)} / {snapshot.aero.coolingDragN.toFixed(0)} N</b></div>
+              <div>Wing / induced drag: <b className="text-white">{snapshot.aero.wingDragN.toFixed(0)} / {snapshot.aero.inducedDragN.toFixed(0)} N</b></div>
+              <div>Moments P/R/Y: <b className="text-white">{snapshot.aero.pitchMomentNm.toFixed(0)} / {snapshot.aero.rollMomentNm.toFixed(0)} / {snapshot.aero.yawMomentNm.toFixed(0)} Nm</b></div>
+            </div>
+            <div className="mt-2 border-t border-white/10 pt-2 text-slate-400">
+              CP body coordinates (x, y, z) m · FW [{snapshot.aero.centersOfPressure.frontWingBodyM.map((v) => v.toFixed(2)).join(', ')}] · RW [{snapshot.aero.centersOfPressure.rearWingBodyM.map((v) => v.toFixed(2)).join(', ')}] · Floor [{snapshot.aero.centersOfPressure.floorFrontBodyM.map((v) => v.toFixed(2)).join(', ')}] · Diffuser [{snapshot.aero.centersOfPressure.diffuserBodyM.map((v) => v.toFixed(2)).join(', ')}]
+            </div>
+            <div className="mt-1 text-slate-500">
+              Relative airflow body XYZ: [{snapshot.aero.relativeAirVelocityBodyMps.map((v) => v.toFixed(2)).join(', ')}] m/s · wake drag saving {snapshot.aero.wakeDragReductionN.toFixed(1)} N
+            </div>
+          </section>
+        )}
 
         {laps.length === 0 ? (
           <div className="py-12 text-center text-sm text-slate-400">
