@@ -53,7 +53,9 @@ export function resolveTracksideBarrierProxyContact(
     return null;
   }
 
-  const roadHalfWidth = query.point.width * 0.5;
+  const roadHalfWidth = query.lateralOffsetM < 0
+    ? query.point.leftWidthM ?? query.point.width * 0.5
+    : query.point.rightWidthM ?? query.point.width * 0.5;
   const barrierLateral = roadHalfWidth + barrierOffset;
   const horizontalLateralLength = Math.hypot(query.point.nx, query.point.nz);
   if (horizontalLateralLength < 1e-8) return null;
