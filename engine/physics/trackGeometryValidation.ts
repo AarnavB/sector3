@@ -76,6 +76,12 @@ function validateSurfaceProperties(
     errors.push('surface "' + id + '": dry friction coefficient must be positive when supplied');
   }
   if (
+    properties.wetGripRatio !== undefined &&
+    properties.wetGripRatio > 1
+  ) {
+    errors.push('surface "' + id + '": wet grip ratio must be between 0 and 1');
+  }
+  if (
     properties.waterRetentionFactor !== undefined &&
     properties.waterRetentionFactor > 1
   ) {
