@@ -7,6 +7,7 @@ export const DEFAULT_VEHICLE_BARRIER_PROXY_HALF_WIDTH_M = 0.95;
 export interface TracksideBarrierProxyOptions {
   vehicleHalfWidthM?: number;
   barrierOffsetFromRoadM?: number;
+  barrierHeightM?: number;
   restitution?: number;
   friction?: number;
 }
@@ -28,9 +29,11 @@ export function resolveTracksideBarrierProxyContact(
 ): StaticContactResult | null {
   const halfWidth = options.vehicleHalfWidthM ?? DEFAULT_VEHICLE_BARRIER_PROXY_HALF_WIDTH_M;
   const barrierOffset = options.barrierOffsetFromRoadM ?? TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M;
+  const barrierHeight = options.barrierHeightM ?? 1.1;
   if (
     !Number.isFinite(halfWidth) || halfWidth <= 0 ||
-    !Number.isFinite(barrierOffset) || barrierOffset < 0
+    !Number.isFinite(barrierOffset) || barrierOffset < 0 ||
+    !Number.isFinite(barrierHeight) || barrierHeight <= 0
   ) {
     throw new RangeError('Trackside barrier proxy dimensions must be finite and positive');
   }
@@ -60,6 +63,12 @@ export function resolveTracksideBarrierProxyContact(
     y: body.positionWorld.y + 0.45,
     z: body.positionWorld.z + outwardZ * halfWidth,
   };
+  // The legacy renderer's wall spans from centreline height - 0.05m to its
+  // configured top. Reject proxy contacts where this representative body-side
+  // point is clearly above or below that vertical interval.
+  const wallBaseY = query.point.y - 0.05;
+  const wallTopY = query.point.y + barrierHeight;
+  if (pointWorld.y < wallBaseY || pointWorld.y > wallTopY) return null;
 
   return resolveStaticContact(body, {
     pointWorld,
