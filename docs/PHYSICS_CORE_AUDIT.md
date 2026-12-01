@@ -254,3 +254,38 @@ The following scripts are registered but **were not run** in this environment:
 - `npm run build`
 
 A local shallow clone failed because DNS resolution for `github.com` failed. The browser simulation and Vercel deployment were not inspected, so no test/build/deployment pass is claimed. The aerodynamic suite is authored, not execution-verified.
+
+
+---
+
+## Stage 5 — circuit geometry, surfaces and collision baseline audit
+
+**Audit date:** 2026-12-01  
+**Audited branch head:** `2e70866ff0b515fdaefc1bb75c9a8059e3dd93fd`  
+**Status:** Baseline source audit and migration specification recorded; Stage 5 implementation/validation not yet complete.
+
+### Existing shared geometry path
+
+The current pipeline compiles 24 modern and 4 classic compact blueprints in `data/trackBuilder.ts`, then creates `TrackSpec.sampledPoints` in `data/tracks.ts`. The worker's `TrackSpatialIndex`, the Three.js `ProceduralTrack` renderer and the HUD minimap consume this sampled centreline. This is useful shared data, but it is not a complete canonical road/circuit model: boundaries, cross-sections, obstacles, pit geometry and directed timing lines are not part of the same data contract.
+
+### Findings
+
+- All modern/classic catalogue paths are manually authored straight/turn segment blueprints in the inspected branch. The declared official circuit length scales generated X/Z perimeter; it does not establish surveyed geometry. No source URL, licence, data version or geometry confidence is stored. All 28 named circuits are therefore classified **procedural reconstruction / low confidence** pending reference-backed migration. The skidpad is synthetic test geometry.
+- `compileCircuit` distributes closure position error through nodes but does not enforce tangent continuity at closure. It scales only X/Z; Y elevations are left unscaled. It removes control nodes closer than 18 m in plan view.
+- `buildSampledTrack` uses a fixed 24 subdivisions per control span, then uniform arc-length resampling. Frames are derived from tangent/world-up cross products, not parallel transport. The query returns the nearest sampled point rather than a closest point on a centreline segment.
+- Spatial lookup is a local fixed sample window with a global full-sample fallback; a static grid/BVH is not built.
+- Surface types are limited to asphalt, kerb, grass, gravel and pit. Wetness and water depth are not represented on surface regions. The tyre model uses generic surface multipliers plus weather/compound behaviour.
+- Kerb contact uses a boolean lateral band and a sinusoidal 24 mm bump; the road renderer separately builds a fixed-width visual strip. Kerbs are not represented by a shared cross-sectional profile.
+- Pit lane is inferred from a longitudinal fraction window and a right-side lateral band. It has no separate physical centreline or entry/exit connector.
+- DRS activation and track timing use progress fractions and tolerances, not directed line-crossing events with interpolated crossing times.
+- Track barriers are generated visually from a generic offset in `ProceduralTrack`. The inspected physics step instead clamps the vehicle CG at half-width + 13.5 m and reflects/scales horizontal velocity. This is not a barrier contact impulse, does not produce contact-point angular response, and is not tied to a shared obstacle transform.
+- Track limits are evaluated at the CG rather than from all tyre contact points; off-track detection is not a boundary polygon/line query.
+- Track maps show a centreline silhouette. They do not project the road boundaries, pit geometry, sectors, DRS or physical obstacles from a feature-complete model.
+
+### Required migration
+
+The Stage 5 migration is documented in `docs/TRACK_GEOMETRY_SYSTEM.md`. It preserves the current catalogue and legacy `TrackSpec` during the transition, adds traceable provenance/confidence, introduces canonical source records for geometry/cross-sections/surfaces/kerbs/boundaries/obstacles/pit/timing/DRS, and compiles those records into immutable runtime geometry shared by physics, rendering, collision, map and session systems. It explicitly prohibits using a track's nominal official length as proof of geometric accuracy.
+
+### Validation state
+
+No Stage 5 code changes, npm scripts, test suites, build, deployment, live browser driving, collision traversal, or repeated track-load disposal tests have been executed as part of this baseline audit. The current source defects above are confirmed by code inspection, not runtime measurements. No test result is being represented as passing.
