@@ -559,9 +559,9 @@ export class TrackSpatialIndex {
    * provides broad-phase candidates; the final projection is continuous rather
    * than snapping to the nearest sampled vertex.
    */
-  public query(x: number, z: number, hintIndex?: number): TrackQueryResult {
+  public query(x: number, z: number, hintIndex?: number, worldY?: number): TrackQueryResult {
     const n = this.samples.length;
-    if (n < 2 || !Number.isFinite(x) || !Number.isFinite(z)) {
+    if (n < 2 || !Number.isFinite(x) || !Number.isFinite(z) || (worldY !== undefined && !Number.isFinite(worldY))) {
       throw new RangeError('Track query requires finite X/Z coordinates and a valid centreline');
     }
 
@@ -601,10 +601,12 @@ export class TrackSpatialIndex {
         ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / denominator))
         : 0;
       const px = a.x + dx * t;
+      const py = a.y + (b.y - a.y) * t;
       const pz = a.z + dz * t;
       const ex = x - px;
+      const ey = worldY === undefined ? 0 : worldY - py;
       const ez = z - pz;
-      const distanceSq = ex * ex + ez * ez;
+      const distanceSq = ex * ex + ey * ey + ez * ez;
       if (distanceSq < bestDistanceSq) {
         bestDistanceSq = distanceSq;
         bestSegment = segmentIndex;
@@ -771,10 +773,14 @@ export class TrackSpatialIndex {
     currentX: number,
     currentZ: number,
     distanceAlongTrackM: number,
-    halfWidthToleranceM = 0
+    halfWidthToleranceM = 0,
+    previousY?: number,
+    currentY?: number
   ): TrackLineCrossing | null {
     if (
       ![previousX, previousZ, currentX, currentZ, distanceAlongTrackM, halfWidthToleranceM].every(Number.isFinite) ||
+      (previousY !== undefined && !Number.isFinite(previousY)) ||
+      (currentY !== undefined && !Number.isFinite(currentY)) ||
       halfWidthToleranceM < 0 ||
       this.totalLengthM <= 0
     ) {
@@ -782,16 +788,24 @@ export class TrackSpatialIndex {
     }
 
     const linePoint = this.positionAtS(distanceAlongTrackM);
-    const tangentLength = Math.hypot(linePoint.tx, linePoint.tz);
+    const useHeight = previousY !== undefined && currentY !== undefined;
+    const tangentLength = useHeight
+      ? Math.hypot(linePoint.tx, linePoint.ty, linePoint.tz)
+      : Math.hypot(linePoint.tx, linePoint.tz);
     if (tangentLength < 1e-8) return null;
     const tangentX = linePoint.tx / tangentLength;
+    const tangentY = useHeight ? linePoint.ty / tangentLength : 0;
     const tangentZ = linePoint.tz / tangentLength;
+    const startY = useHeight ? previousY as number : linePoint.y;
+    const endY = useHeight ? currentY as number : linePoint.y;
 
     const previousDistance =
       (previousX - linePoint.x) * tangentX +
+      (startY - linePoint.y) * tangentY +
       (previousZ - linePoint.z) * tangentZ;
     const currentDistance =
       (currentX - linePoint.x) * tangentX +
+      (endY - linePoint.y) * tangentY +
       (currentZ - linePoint.z) * tangentZ;
 
     // Strictly forward only; a vehicle resting on the line cannot retrigger.
@@ -801,12 +815,20 @@ export class TrackSpatialIndex {
     const stepFraction = Math.max(0, Math.min(1, -previousDistance / denominator));
 
     const crossingX = previousX + (currentX - previousX) * stepFraction;
+    const crossingY = startY + (endY - startY) * stepFraction;
     const crossingZ = previousZ + (currentZ - previousZ) * stepFraction;
     const offsetX = crossingX - linePoint.x;
+    const offsetY = crossingY - linePoint.y;
     const offsetZ = crossingZ - linePoint.z;
-    const lateralLengthSq = linePoint.nx * linePoint.nx + linePoint.nz * linePoint.nz;
+    const lateralLengthSq = useHeight
+      ? linePoint.nx * linePoint.nx + linePoint.ny * linePoint.ny + linePoint.nz * linePoint.nz
+      : linePoint.nx * linePoint.nx + linePoint.nz * linePoint.nz;
     const lateralOffsetM = lateralLengthSq > 1e-8
-      ? (offsetX * linePoint.nx + offsetZ * linePoint.nz) / lateralLengthSq
+      ? (
+          offsetX * linePoint.nx +
+          (useHeight ? offsetY * linePoint.ny : 0) +
+          offsetZ * linePoint.nz
+        ) / lateralLengthSq
       : 0;
     const roadHalfWidth = linePoint.width * 0.5 + halfWidthToleranceM;
     if (Math.abs(lateralOffsetM) > roadHalfWidth) return null;
@@ -816,7 +838,7 @@ export class TrackSpatialIndex {
     // self-crossing circuit. The crossing point must also project to the
     // expected longitudinal neighbourhood on the indexed centreline.
     const expectedSample = Math.floor((wrappedDistance / this.totalLengthM) * this.samples.length) % this.samples.length;
-    const crossingQuery = this.query(crossingX, crossingZ, expectedSample);
+    const crossingQuery = this.query(crossingX, crossingZ, expectedSample, useHeight ? crossingY : undefined);
     let longitudinalError = crossingQuery.distanceAlongTrackM - wrappedDistance;
     if (longitudinalError > this.totalLengthM * 0.5) longitudinalError -= this.totalLengthM;
     if (longitudinalError < -this.totalLengthM * 0.5) longitudinalError += this.totalLengthM;
@@ -830,7 +852,7 @@ export class TrackSpatialIndex {
     };
   }
 
-  public closestCentreline(x: number, z: number, hintIndex?: number): TrackQueryResult {
-    return this.query(x, z, hintIndex);
+  public closestCentreline(x: number, z: number, hintIndex?: number, worldY?: number): TrackQueryResult {
+    return this.query(x, z, hintIndex, worldY);
   }
 }
