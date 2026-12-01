@@ -81,6 +81,15 @@ function runTrackSpatialTests(): void {
   assert(!roadQuery.offTrack, 'centreline query remains on road');
   assert(roadQuery.surface === 'asphalt', 'centreline query resolves asphalt');
 
+  const noKerbSample = index.samples.find((p) => !p.kerbRight);
+  assert(noKerbSample !== undefined, 'fixture contains a road edge without a kerb');
+  const outsideUnkerbedEdge = index.query(
+    noKerbSample!.x + noKerbSample!.nx * (noKerbSample!.width * 0.5 + 0.5),
+    noKerbSample!.z + noKerbSample!.nz * (noKerbSample!.width * 0.5 + 0.5)
+  );
+  assert(outsideUnkerbedEdge.offTrack, 'an unkerbed road edge is not silently treated as legal asphalt');
+  assert(outsideUnkerbedEdge.surface === 'gravel', 'un-contained right edge resolves its configured gravel runoff');
+
   const runoffDistance = sample.width * 0.5 + 4;
   const runoffQuery = index.query(
     sample.x + sample.nx * runoffDistance,
