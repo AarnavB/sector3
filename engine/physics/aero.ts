@@ -90,12 +90,12 @@ function vec(value?: Vector3): Vector3 {
 }
 
 function point(value: [number, number, number] | undefined, fallback: [number, number, number]): [number, number, number] {
-  if (!value || !value.every(Number.isFinite)) return fallback;
-  // Keep a malformed centre-of-pressure input from creating unbounded chassis moments.
+  const source = value && value.every(Number.isFinite) ? value : fallback;
+  // Keep a malformed centre-of-pressure or wheelbase input from creating unbounded chassis moments.
   return [
-    clamp(value[0], -10, 10),
-    clamp(value[1], -10, 10),
-    clamp(value[2], -10, 10),
+    clamp(source[0], -10, 10),
+    clamp(source[1], -10, 10),
+    clamp(source[2], -10, 10),
   ];
 }
 
@@ -197,8 +197,8 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
   const density = clamp(finite(input.airDensityKgM3, DEFAULT_AERO_ENVIRONMENT.airDensityKgM3), 0.3, 2.0);
   const q = 0.5 * density * relativeAirSpeed * relativeAirSpeed;
 
-  const frontAxleZ = finite(input.frontAxleZ, finite(input.wheelbaseM, 3.4) * 0.54);
-  const rearAxleZ = finite(input.rearAxleZ, finite(input.wheelbaseM, 3.4) - frontAxleZ);
+  const frontAxleZ = clamp(finite(input.frontAxleZ, finite(input.wheelbaseM, 3.4) * 0.54), -10, 10);
+  const rearAxleZ = clamp(finite(input.rearAxleZ, finite(input.wheelbaseM, 3.4) - frontAxleZ), -10, 10);
   const centers = spec.centersOfPressure;
   const cpFrontWing = point(centers?.frontWingBodyM, [0, 0.22, frontAxleZ + 0.22]);
   const cpRearWing = point(centers?.rearWingBodyM, [0, 0.34, -rearAxleZ - 0.18]);
