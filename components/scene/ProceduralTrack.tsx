@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { createAsphaltTexture } from '@/engine/graphics/presets';
 import { AssistSettings, GraphicsSettings, TrackSpec, WeatherCondition } from '@/engine/types';
@@ -373,6 +373,16 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
     return geometry;
   }, [track.canonicalLayout?.pitLane]);
 
+  // Dispose derived GPU buffers when a layout or its geometry changes and when
+  // the track component unmounts. Source TrackSpec/canonical data remains immutable.
+  useEffect(() => {
+    return () => {
+      if (geometries) {
+        Object.values(geometries).forEach((geometry) => geometry.dispose());
+      }
+      pitLaneGeometry?.dispose();
+    };
+  }, [geometries, pitLaneGeometry]);
 
   // Richer Scenery: Grandstands, Floodlights, Trees (trunk + canopy), City Towers, Mountains
   const scenery = useMemo(() => {
