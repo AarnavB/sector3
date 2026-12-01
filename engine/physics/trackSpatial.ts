@@ -121,48 +121,163 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
     });
   }
 
-  // Compute tangents, normals, banking, curvature
+  // Compute tangents and parallel-transported lateral frames.
   const m = samples.length;
+  const tangents: Array<[number, number, number]> = new Array(m);
+  const unbankedRights: Array<[number, number, number]> = new Array(m);
+
+  const dot3 = (a: [number, number, number], b: [number, number, number]): number =>
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross3 = (
+    a: [number, number, number],
+    b: [number, number, number]
+  ): [number, number, number] => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const rotateAroundAxis = (
+    vector: [number, number, number],
+    axis: [number, number, number],
+    angle: number
+  ): [number, number, number] => {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const axisCrossVector = cross3(axis, vector);
+    const projection = dot3(axis, vector) * (1 - c);
+    return [
+      vector[0] * c + axisCrossVector[0] * s + axis[0] * projection,
+      vector[1] * c + axisCrossVector[1] * s + axis[1] * projection,
+      vector[2] * c + axisCrossVector[2] * s + axis[2] * projection,
+    ];
+  };
+  const transportRight = (
+    previousTangent: [number, number, number],
+    currentTangent: [number, number, number],
+    previousRight: [number, number, number]
+  ): [number, number, number] => {
+    const rawAxis = cross3(previousTangent, currentTangent);
+    const sine = Math.hypot(rawAxis[0], rawAxis[1], rawAxis[2]);
+    const cosine = Math.max(-1, Math.min(1, dot3(previousTangent, currentTangent)));
+    let transported = previousRight;
+
+    if (sine > 1e-9) {
+      const axis: [number, number, number] = [
+        rawAxis[0] / sine,
+        rawAxis[1] / sine,
+        rawAxis[2] / sine,
+      ];
+      transported = rotateAroundAxis(previousRight, axis, Math.atan2(sine, cosine));
+    } else if (cosine < 0) {
+      // A near-180-degree reversal is underdetermined; rotating about the
+      // existing right axis preserves its sign and avoids a random frame flip.
+      transported = rotateAroundAxis(previousRight, previousRight, Math.PI);
+    }
+
+    const projection = dot3(transported, currentTangent);
+    const projected: [number, number, number] = [
+      transported[0] - projection * currentTangent[0],
+      transported[1] - projection * currentTangent[1],
+      transported[2] - projection * currentTangent[2],
+    ];
+    const length = Math.hypot(projected[0], projected[1], projected[2]);
+    if (length < 1e-8) {
+      const reference: [number, number, number] =
+        Math.abs(currentTangent[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const fallback = cross3(currentTangent, reference);
+      const fallbackLength = Math.hypot(fallback[0], fallback[1], fallback[2]) || 1;
+      return [
+        fallback[0] / fallbackLength,
+        fallback[1] / fallbackLength,
+        fallback[2] / fallbackLength,
+      ];
+    }
+    return [projected[0] / length, projected[1] / length, projected[2] / length];
+  };
+
   for (let i = 0; i < m; i++) {
     const prev = samples[(i - 1 + m) % m];
-    const curr = samples[i];
     const next = samples[(i + 1) % m];
+    const tangent = normalise3(next.x - prev.x, next.y - prev.y, next.z - prev.z) as [
+      number, number, number
+    ];
+    tangents[i] = tangent;
 
-    let tx = next.x - prev.x;
-    let ty = next.y - prev.y;
-    let tz = next.z - prev.z;
-    const tLen = Math.hypot(tx, ty, tz) || 1;
-    tx /= tLen;
-    ty /= tLen;
-    tz /= tLen;
+    if (i === 0) {
+      const reference: [number, number, number] =
+        Math.abs(tangent[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+      const rawRight = cross3(tangent, reference);
+      const rawLength = Math.hypot(rawRight[0], rawRight[1], rawRight[2]) || 1;
+      unbankedRights[i] = [
+        rawRight[0] / rawLength,
+        rawRight[1] / rawLength,
+        rawRight[2] / rawLength,
+      ];
+    } else {
+      unbankedRights[i] = transportRight(tangents[i - 1], tangent, unbankedRights[i - 1]);
+    }
+  }
 
-    // Flat right vector: cross(tangent, worldUp(0,1,0)) = (-tz, 0, tx) or (tz, 0, -tx)
-    // Using right = normalize(tangent x (0,1,0)):
-    // tangent x (0,1,0) = (-tz, 0, tx) ->Wait: (ty*0 - tz*1, tz*0 - tx*0, tx*1 - ty*0) = (-tz, 0, tx)
-    let rx = -tz;
-    let ry = 0;
-    let rz = tx;
-    const rLen = Math.hypot(rx, rz) || 1;
-    rx /= rLen;
-    rz /= rLen;
+  // Parallel transport around a closed loop can accumulate holonomy. Measure
+  // the final-to-first twist and distribute its correction smoothly by arc length.
+  if (m > 2 && totalArc > 0) {
+    const transportedEnd = transportRight(
+      tangents[m - 1],
+      tangents[0],
+      unbankedRights[m - 1]
+    );
+    const closureCross = cross3(transportedEnd, unbankedRights[0]);
+    const closureTwist = Math.atan2(
+      dot3(tangents[0], closureCross),
+      dot3(transportedEnd, unbankedRights[0])
+    );
 
-    // Unbanked surface up = right x tangent
-    const ux0 = ry * tz - rz * ty;
-    const uy0 = rz * tx - rx * tz;
-    const uz0 = rx * ty - ry * tx;
+    for (let i = 0; i < m; i++) {
+      const fraction = samples[i].s / totalArc;
+      const right = rotateAroundAxis(
+        unbankedRights[i],
+        tangents[i],
+        -closureTwist * fraction
+      );
+      const tangent = tangents[i];
+      const up = cross3(right, tangent);
+      const [ux0, uy0, uz0] = normalise3(up[0], up[1], up[2]);
 
-    // Apply banking around tangent axis
-    const cb = Math.cos(curr.bankingRad);
-    const sb = Math.sin(curr.bankingRad);
-    curr.tx = tx;
-    curr.ty = ty;
-    curr.tz = tz;
-    curr.nx = rx * cb + ux0 * sb;
-    curr.ny = ry * cb + uy0 * sb;
-    curr.nz = rz * cb + uz0 * sb;
-    curr.ux = ux0 * cb - rx * sb;
-    curr.uy = uy0 * cb - ry * sb;
-    curr.uz = uz0 * cb - rz * sb;
+      // Banking is applied after transport, around the local tangent axis.
+      const bank = samples[i].bankingRad;
+      const cb = Math.cos(bank);
+      const sb = Math.sin(bank);
+      const curr = samples[i];
+      curr.tx = tangent[0];
+      curr.ty = tangent[1];
+      curr.tz = tangent[2];
+      curr.nx = right[0] * cb + ux0 * sb;
+      curr.ny = right[1] * cb + uy0 * sb;
+      curr.nz = right[2] * cb + uz0 * sb;
+      curr.ux = ux0 * cb - right[0] * sb;
+      curr.uy = uy0 * cb - right[1] * sb;
+      curr.uz = uz0 * cb - right[2] * sb;
+    }
+  } else {
+    for (let i = 0; i < m; i++) {
+      const right = unbankedRights[i];
+      const tangent = tangents[i];
+      const up = cross3(right, tangent);
+      const [ux0, uy0, uz0] = normalise3(up[0], up[1], up[2]);
+      const bank = samples[i].bankingRad;
+      const cb = Math.cos(bank);
+      const sb = Math.sin(bank);
+      const curr = samples[i];
+      curr.tx = tangent[0];
+      curr.ty = tangent[1];
+      curr.tz = tangent[2];
+      curr.nx = right[0] * cb + ux0 * sb;
+      curr.ny = right[1] * cb + uy0 * sb;
+      curr.nz = right[2] * cb + uz0 * sb;
+      curr.ux = ux0 * cb - right[0] * sb;
+      curr.uy = uy0 * cb - right[1] * sb;
+      curr.uz = uz0 * cb - right[2] * sb;
+    }
   }
 
   // Curvature & speed profile (forward-backward pass for realistic braking zones!)
