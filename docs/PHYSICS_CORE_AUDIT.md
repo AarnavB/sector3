@@ -289,3 +289,21 @@ The Stage 5 migration is documented in `docs/TRACK_GEOMETRY_SYSTEM.md`. It prese
 ### Validation state
 
 No Stage 5 code changes, npm scripts, test suites, build, deployment, live browser driving, collision traversal, or repeated track-load disposal tests have been executed as part of this baseline audit. The current source defects above are confirmed by code inspection, not runtime measurements. No test result is being represented as passing.
+
+
+---
+
+## Stage 5 progress update — track query and contact integration
+
+**Updated:** 2026-12-01  
+**Implementation branch:** `rebuild/hyperrealistic-foundation`
+
+Added provenance metadata to `TrackSpec`; existing compact modern/classic blueprints are explicitly marked manual/provisional, while the skidpad is marked synthetic test geometry. The track system documentation records that none of the 28 named layouts is verified from repository provenance.
+
+The runtime query path now uses a static X/Z segment grid, continuous nearest-segment projection, interpolated longitudinal coordinates, `positionAtS`, parallel-transported frames and directed line-crossing queries. Vehicle timing uses geometric sector/start-finish crossings with sub-step event time. DRS detection uses forward line crossings. The track-limit rule now evaluates all four wheel contact projections and requires all four to be outside before invalidating, pending layout-specific boundary/rule data.
+
+A generic rigid-body static-contact solver was added, including normal and friction impulses and point-force angular response. The old CG positional teleport/reflection was replaced by a provisional single-contact proxy tied to the shared legacy renderer wall offset. This is not a per-circuit obstacle mesh, a full vehicle collision shape, a deformable barrier or continuous collision detection.
+
+Added track spatial and collision tests to the physics test script. **Tests have not been run**: this workflow has GitHub repository access but no local Node.js execution or browser; outbound clone access from the container was unavailable. Typecheck, all test commands, build, deployment and driving verification are unverified.
+
+Outstanding items include surveyed circuit geometry and licensing provenance; complete canonical boundary/cross-section/surface/kerb/obstacle/pit/timing source data; local water/surface physics; full wall/body/wheel collision and CCD; actual pit-lane geometry; custom-track migration; feature-rich minimaps; and full project/browser validation.
