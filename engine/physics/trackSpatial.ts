@@ -508,6 +508,7 @@ export class TrackSpatialIndex {
   private readonly cellSizeM = 64;
   private readonly segmentCells = new Map<string, number[]>();
   private readonly surfaceMaterialsById = new Map<string, TrackSurfaceDefinition>();
+  private readonly surfaceMaterialsByType = new Map<SurfaceType, TrackSurfaceDefinition>();
   private readonly visitedSegments: Uint32Array;
   private queryStamp = 0;
   private minCellX = 0;
@@ -519,6 +520,9 @@ export class TrackSpatialIndex {
     this.spec = spec;
     for (const material of spec.canonicalLayout?.surfaceMaterials ?? []) {
       this.surfaceMaterialsById.set(material.id, material);
+      if (!this.surfaceMaterialsByType.has(material.type)) {
+        this.surfaceMaterialsByType.set(material.type, material);
+      }
     }
     this.isSkidpad = spec.id === 'skidpad';
     this.samples =
@@ -842,7 +846,7 @@ export class TrackSpatialIndex {
       point.roadSurfaceId ?? 'asphalt-default';
     const surfaceMaterial =
       this.surfaceMaterialsById.get(surfaceMaterialId) ??
-      [...this.surfaceMaterialsById.values()].find((material) => material.type === surface) ??
+      this.surfaceMaterialsByType.get(surface) ??
       null;
 
     return {
