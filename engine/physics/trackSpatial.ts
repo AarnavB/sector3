@@ -1,4 +1,4 @@
-import { SurfaceType, TrackNode, TrackSamplePoint, TrackSpec } from '../types';
+import { SurfaceType, TrackNode, TrackSamplePoint, TrackSpec, TrackSurfaceDefinition } from '../types';
 
 /** Shared legacy barrier-envelope offset used by the current renderer and proxy collision. */
 export const TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M = 14.5;
@@ -395,6 +395,8 @@ export interface TrackQueryResult {
   lateralOffsetM: number; // positive = right of centreline, negative = left
   groundY: number;
   surface: SurfaceType;
+  surfaceMaterialId?: string;
+  surfaceMaterial?: TrackSurfaceDefinition | null;
   offTrack: boolean;
   inPitLane: boolean;
   kerbBumpHeightM: number;
@@ -607,6 +609,8 @@ export class TrackSpatialIndex {
         lateralOffsetM: Math.hypot(x, z),
         groundY: 0,
         surface: 'asphalt',
+        surfaceMaterialId: this.spec.canonicalLayout?.surfaceMaterials.find((material) => material.type === 'asphalt')?.id,
+        surfaceMaterial: this.spec.canonicalLayout?.surfaceMaterials.find((material) => material.type === 'asphalt') ?? null,
         offTrack: false,
         inPitLane: false,
         kerbBumpHeightM: 0,
@@ -798,6 +802,10 @@ export class TrackSpatialIndex {
       groundY = point.y + roadLateral * point.ny + 0.02;
     }
 
+    const surfaceMaterial = this.spec.canonicalLayout?.surfaceMaterials.find(
+      (material) => material.type === surface
+    ) ?? null;
+
     return {
       sampleIndex,
       segmentIndex: bestSegment,
@@ -806,6 +814,8 @@ export class TrackSpatialIndex {
       lateralOffsetM,
       groundY,
       surface,
+      surfaceMaterialId: surfaceMaterial?.id ?? surface,
+      surfaceMaterial,
       offTrack,
       inPitLane,
       kerbBumpHeightM,
