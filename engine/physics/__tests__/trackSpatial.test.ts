@@ -78,6 +78,25 @@ function runTrackSpatialTests(): void {
   near(wrappedA.z, wrappedB.z, 1e-7, 'positionAtS wraps multi-lap distances (Z)');
 
   const roadQuery = index.query(sample.x, sample.z, sampleIndex);
+  near(roadQuery.groundY, roadQuery.point.y + 0.02, 0.03,
+    'physical road contact height includes the rendered 20 mm road lift');
+
+  const kerbSample = index.samples.find((p) => p.kerbRight);
+  assert(kerbSample !== undefined, 'fixture contains a right-side kerb');
+  const kerbT = 0.5;
+  const kerbOffset = kerbSample!.width * 0.5 + 1.35 * kerbT;
+  const kerbQuery = index.query(
+    kerbSample!.x + kerbSample!.nx * kerbOffset,
+    kerbSample!.z + kerbSample!.nz * kerbOffset
+  );
+  const expectedKerbY =
+    kerbQuery.point.y +
+    kerbQuery.point.ny * kerbQuery.point.width * 0.5 +
+    0.035;
+  near(kerbQuery.groundY, expectedKerbY, 0.08,
+    'kerb contact height follows the renderer 25-to-45 mm profile');
+
+
   assert(!roadQuery.offTrack, 'centreline query remains on road');
   assert(roadQuery.surface === 'asphalt', 'centreline query resolves asphalt');
 
