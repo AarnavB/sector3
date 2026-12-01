@@ -323,3 +323,8 @@ The separate pit lane still lacks actual entry/exit connector curve data, pit-bo
 The canonical validator now checks zero-length centreline segments and non-adjacent plan-view control-polygon crossings. Grade-separated crossings are allowed when their interpolated elevations differ by at least 1.2 m. Same-grade crossings in `custom-user`, open-geospatial, official-reference or verified source layouts are validation errors. Existing `manual-reconstruction` catalogue entries remain loadable but return explicit warnings: their control polygon is provisional and must not be described as a verified smooth road spline. The validator result includes both `errors` and `warnings` so authoring/import tools can display the distinction.
 
 The skidpad's legacy DRS interval spans fraction 0 through 1. Canonical migration now represents this as a normalized seam interval with `coversEntireLap: true`, preserving its full-lap meaning without treating equal endpoints as an empty zone.
+
+
+### Banking and camber frame integration
+
+Canonical centreline camber now survives conversion into sampled runtime points. The shared parallel-transport frame applies the combined banking/camber cross-slope around the local tangent; road rendering, tyre-contact normals, surface elevation and track-local queries all consume that same frame. The independent pit-lane query frame and pit-lane mesh apply the same combined tilt. Road crown/compound cross-section profiles remain a separate unimplemented feature; this change does not claim surveyed cross-section accuracy.
