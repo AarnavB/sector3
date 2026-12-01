@@ -1,6 +1,6 @@
 import type { CanonicalTrackLayout, TrackSamplePoint, TrackSpec } from '../../types';
 import { createCanonicalTrackLayout } from '../../../data/trackBuilder';
-import { TrackSpatialIndex } from '../trackSpatial';
+import { TrackSpatialIndex, buildSampledTrack } from '../trackSpatial';
 import { validateCanonicalTrackLayout } from '../trackGeometryValidation';
 
 function assert(condition: boolean, message: string): void {
@@ -102,6 +102,27 @@ function runTrackSpatialTests(): void {
     },
   };
   canonicalSpec.canonicalLayout = createCanonicalTrackLayout(canonicalSpec);
+  const camberedLayout: CanonicalTrackLayout = {
+    ...canonicalSpec.canonicalLayout!,
+    centreline: canonicalSpec.canonicalLayout!.centreline.map((point) => ({
+      ...point,
+      y: 0,
+      bankingRad: 0,
+      camberRad: 0.12,
+    })),
+  };
+  const camberedSamples = buildSampledTrack({
+    ...canonicalSpec,
+    canonicalLayout: camberedLayout,
+    sampledPoints: undefined,
+  });
+  const camberedPoint = camberedSamples[10];
+  near(camberedPoint.camberRad ?? 0, 0.12, 1e-6,
+    'canonical road camber survives source-to-runtime sampling');
+  assert(Math.abs(camberedPoint.ny) > 0.08,
+    'camber is applied to the shared transported surface frame');
+  near(Math.hypot(camberedPoint.nx, camberedPoint.ny, camberedPoint.nz), 1, 1e-6,
+    'cambered road lateral frame remains unit length');
   const fullLapDrsSpec: TrackSpec = {
     ...canonicalSpec,
     drsZones: [{ id: 'FULL_LAP_TEST', detectionStartFrac: 0, zoneStartFrac: 0, zoneEndFrac: 1 }],
@@ -179,7 +200,7 @@ function runTrackSpatialTests(): void {
       centreline: [
         {
           id: 'test-pit-0', x: 500, y: 0, z: 500,
-          leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0,
+          leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0.08,
           roadSurfaceId: 'asphalt-default',
           runoffLeftSurfaceId: 'grass-default',
           runoffRightSurfaceId: 'grass-default',
@@ -215,10 +236,10 @@ function runTrackSpatialTests(): void {
     'separate pit-lane query exposes its own physical contact frame');
   near(pitQuery.surfacePoint!.tx, 1, 1e-6,
     'pit-lane contact tangent comes from the pit-lane centreline');
-  near(pitQuery.surfacePoint!.ux, 0, 1e-6,
-    'flat pit-lane surface normal is independent of the nearby main-track frame');
-  near(pitQuery.surfacePoint!.uy, 1, 1e-6,
-    'pit-lane contact normal points upward');
+  near(pitQuery.surfacePoint!.ux, Math.sin(0.08), 1e-6,
+    'pit-lane camber tilts its independent contact normal laterally');
+  near(pitQuery.surfacePoint!.uy, Math.cos(0.08), 1e-6,
+    'pit-lane contact normal includes its authored camber angle');
   assert(pitQuery.surfaceMaterialId === 'asphalt-default',
     'pit-lane contact resolves the authored pit road surface material');
   const outsidePit = pitIndex.query(700, 700);
