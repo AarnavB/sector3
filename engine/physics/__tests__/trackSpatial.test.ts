@@ -236,8 +236,10 @@ function runTrackSpatialTests(): void {
     'separate pit-lane query exposes its own physical contact frame');
   near(pitQuery.surfacePoint!.tx, 1, 1e-6,
     'pit-lane contact tangent comes from the pit-lane centreline');
-  near(pitQuery.surfacePoint!.ux, Math.sin(0.08), 1e-6,
-    'pit-lane camber tilts its independent contact normal laterally');
+  near(pitQuery.surfacePoint!.ux, 0, 1e-6,
+    'pit-lane normal remains orthogonal to its longitudinal world-X axis');
+  near(pitQuery.surfacePoint!.uz, -Math.sin(0.08), 1e-6,
+    'pit-lane camber tilts its independent contact normal along the track lateral axis');
   near(pitQuery.surfacePoint!.uy, Math.cos(0.08), 1e-6,
     'pit-lane contact normal includes its authored camber angle');
   assert(pitQuery.surfaceMaterialId === 'asphalt-default',
