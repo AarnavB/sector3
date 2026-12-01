@@ -18,6 +18,7 @@ import { createTireRelaxationState, evaluatePacejkaTire, stepTireRelaxation, ste
 import { stepPowertrain } from './powertrain';
 import { computeAckermannSteerAngles, evaluateCornerSuspension } from './suspension';
 import { TrackSpatialIndex } from './trackSpatial';
+import { resolveTracksideBarrierProxyContact } from './trackCollision';
 import { Vector3, add, cross, dot, normalize, scale, subtract } from './vector3';
 import { inverseRotateVector, quaternionFromSurfaceBasis, quaternionToEulerYXZ, rotateVector } from './quaternion';
 import { addBodyForce, addBodyTorque, addWorldForceAtBodyPoint, createForceAccumulator } from './forceAccumulator';
@@ -999,30 +1000,21 @@ export class VehicleDynamicsEngine {
     this.lastAccelLatG = aLat / GRAVITY;
     this.lastAccelVertG = aVert / GRAVITY;
 
-    // Wall / barrier boundary containment (track halfWidth + 14m)
-    const maxLatBound = cgQuery.point.width * 0.5 + 13.5;
-    if (this.sessionMode !== 'skidpad' && Math.abs(cgQuery.lateralOffsetM) > maxLatBound) {
-      const sign = Math.sign(cgQuery.lateralOffsetM);
-      const excess = Math.abs(cgQuery.lateralOffsetM) - maxLatBound;
-      this.x -= cgQuery.point.nx * sign * excess;
-      this.z -= cgQuery.point.nz * sign * excess;
-      // Bounce / scrape energy loss along barrier normal
-      const vn = this.vx * cgQuery.point.nx + this.vz * cgQuery.point.nz;
-      if (vn * sign > 0) {
-        this.vx -= cgQuery.point.nx * vn * 1.25;
-        this.vz -= cgQuery.point.nz * vn * 1.25;
-        this.vx *= 0.82;
-        this.vz *= 0.82;
-      }
-    }
-
     this.lastAccelLongG = aLong / GRAVITY;
     this.lastAccelLatG = aLat / GRAVITY;
 
-    // Re-query the integrated chassis position so session systems consume the
-    // same continuous track coordinate as tyre contacts and rendering.
-    const progressQuery = this.track.query(this.x, this.z, this.trackSampleHint);
+    // Re-query the integrated chassis position so collision, session systems and
+    // telemetry use one continuous track coordinate. The legacy barrier proxy
+    // resolves an off-axis rigid-body impulse instead of teleporting the CG.
+    let progressQuery = this.track.query(this.x, this.z, this.trackSampleHint);
     this.trackSampleHint = progressQuery.sampleIndex;
+    if (this.sessionMode !== 'skidpad') {
+      const barrierContact = resolveTracksideBarrierProxyContact(this.rigidBody, progressQuery);
+      if (barrierContact?.positionalCorrectionM) {
+        progressQuery = this.track.query(this.x, this.z, this.trackSampleHint);
+        this.trackSampleHint = progressQuery.sampleIndex;
+      }
+    }
     const progressFrac = progressQuery.point.frac;
 
     // DRS detection is a directed crossing of its configured track coordinate.
