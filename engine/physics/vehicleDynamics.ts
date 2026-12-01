@@ -1029,18 +1029,34 @@ export class VehicleDynamicsEngine {
 
     // DRS detection is a directed crossing of its configured track coordinate.
     // The resulting eligibility is available to the next 240 Hz force evaluation.
-    for (const zone of this.track.spec.drsZones) {
-      const detectionS = zone.detectionStartFrac * this.track.totalLengthM;
-      if (this.track.crossedForwardLine(
-        previousWorldX, previousWorldZ, this.x, this.z, detectionS, 0, previousWorldY, this.y
-      )) {
-        this.drsDetectionPassed = true;
+    const canonicalDrsZones = this.track.spec.canonicalLayout?.drsZones;
+    if (canonicalDrsZones) {
+      for (const zone of canonicalDrsZones) {
+        const detectionS = zone.detection.distanceFraction * this.track.totalLengthM;
+        if (this.track.crossedForwardLine(
+          previousWorldX, previousWorldZ, this.x, this.z, detectionS, 0, previousWorldY, this.y
+        )) {
+          this.drsDetectionPassed = true;
+        }
+      }
+    } else {
+      for (const zone of this.track.spec.drsZones) {
+        const detectionS = zone.detectionStartFrac * this.track.totalLengthM;
+        if (this.track.crossedForwardLine(
+          previousWorldX, previousWorldZ, this.x, this.z, detectionS, 0, previousWorldY, this.y
+        )) {
+          this.drsDetectionPassed = true;
+        }
       }
     }
 
     // Timing and track-limit evaluation use directed line crossings between the
     // previous and current physics states, not a progress-fraction tolerance.
-    const [s1Frac, s2Frac] = this.track.spec.sectorSplits;
+    const canonicalSectors = this.track.spec.canonicalLayout?.sectors;
+    const s1Frac = canonicalSectors?.[0]?.distanceFraction ?? this.track.spec.sectorSplits[0];
+    const s2Frac = canonicalSectors?.[1]?.distanceFraction ?? this.track.spec.sectorSplits[1];
+    const startFinishFrac =
+      this.track.spec.canonicalLayout?.startFinish.distanceFraction ?? 0;
     if (this.sessionMode !== 'skidpad') {
       // Track-limit rule: invalidate only when all four wheel contact projections
       // are beyond the legal road/kerb envelope. The chassis overhang alone is
@@ -1086,7 +1102,8 @@ export class VehicleDynamicsEngine {
       }
 
       const startFinishCrossing = this.track.crossedForwardLine(
-        previousWorldX, previousWorldZ, this.x, this.z, 0, 0, previousWorldY, this.y
+        previousWorldX, previousWorldZ, this.x, this.z, startFinishFrac * this.track.totalLengthM,
+        0, previousWorldY, this.y
       );
       const lapEventTimeS = startFinishCrossing
         ? this.currentLapTimeS - dt * (1 - startFinishCrossing.stepFraction)
