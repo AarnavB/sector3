@@ -114,6 +114,26 @@ function runTrackSpatialTests(): void {
     sectorS
   ) === null, 'reverse pass through a sector line is rejected');
 
+  const startLinePoint = index.positionAtS(0);
+  const startTangentLength = Math.hypot(startLinePoint.tx, startLinePoint.tz);
+  const startTangentX = startLinePoint.tx / startTangentLength;
+  const startTangentZ = startLinePoint.tz / startTangentLength;
+  const finishCrossing = index.crossedForwardLine(
+    startLinePoint.x - startTangentX * 3,
+    startLinePoint.z - startTangentZ * 3,
+    startLinePoint.x + startTangentX * 3,
+    startLinePoint.z + startTangentZ * 3,
+    0
+  );
+  assert(finishCrossing !== null, 'start/finish line at the closed-loop seam is detected');
+  assert(index.crossedForwardLine(
+    startLinePoint.x + startTangentX * 3,
+    startLinePoint.z + startTangentZ * 3,
+    startLinePoint.x + startTangentX * 6,
+    startLinePoint.z + startTangentZ * 6,
+    0
+  ) === null, 'remaining beyond the line does not create a duplicate crossing');
+
   const outsideOffset = sectorPoint.width * 0.5 + 3;
   assert(index.crossedForwardLine(
     sectorPoint.x - tangentX * 5 + sectorPoint.nx * outsideOffset,
