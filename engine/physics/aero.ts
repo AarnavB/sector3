@@ -53,7 +53,6 @@ export interface AeroEvalOutput extends AeroTelemetry {
   floorBottoming: boolean;
   /** Deprecated compatibility field. Kept at zero: porpoising must emerge from coupled dynamics. */
   porpoisingForceN: number;
-  dragForceBodyN: [number, number, number];
   dragCenterBodyM: [number, number, number];
   sideForceCenterBodyM: [number, number, number];
   frontWingCenterBodyM: [number, number, number];
@@ -130,7 +129,9 @@ export function createEmptyAeroTelemetry(): AeroTelemetry {
     sideForceBodyM: [0, 0.45, 0],
   };
   return {
+    airDensityKgM3: DEFAULT_AERO_ENVIRONMENT.airDensityKgM3,
     dynamicPressurePa: 0,
+    dragForceBodyN: [0, 0, 0],
     relativeAirSpeedMps: 0,
     relativeAirVelocityBodyMps: [0, 0, 0],
     downforceFrontN: 0,
@@ -390,7 +391,9 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
   accumulateMoment(totalMoment, cpDiffuser, forceBodyRear);
 
   const telemetry: AeroTelemetry = {
+    airDensityKgM3: density,
     dynamicPressurePa: q,
+    dragForceBodyN: dragForceBodyN,
     relativeAirSpeedMps: relativeAirSpeed,
     relativeAirVelocityBodyMps: [relativeAir.x, relativeAir.y, relativeAir.z],
     downforceFrontN,
