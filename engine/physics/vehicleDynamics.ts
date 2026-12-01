@@ -333,6 +333,8 @@ export class VehicleDynamicsEngine {
   }
 
   public step(inputs: ControlInputs, dt: number = FIXED_DT): CarPhysicsSnapshot {
+    const previousWorldX = this.x;
+    const previousWorldZ = this.z;
     this.simTime += dt;
     this.currentLapTimeS += dt;
 
@@ -422,9 +424,6 @@ export class VehicleDynamicsEngine {
         if (this.sessionMode !== 'traffic' || this.drsDetectionPassed || wakeIntensity > 0.1) {
           drsAvailable = true;
         }
-      }
-      if (Math.abs(frac - dz.detectionStartFrac) < 0.015) {
-        this.drsDetectionPassed = true;
       }
     }
     if (this.carSpec.aero.activeAeroMode === 'drs') {
@@ -1020,41 +1019,73 @@ export class VehicleDynamicsEngine {
     this.lastAccelLongG = aLong / GRAVITY;
     this.lastAccelLatG = aLat / GRAVITY;
 
+    // Re-query the integrated chassis position so session systems consume the
+    // same continuous track coordinate as tyre contacts and rendering.
+    const progressQuery = this.track.query(this.x, this.z, this.trackSampleHint);
+    this.trackSampleHint = progressQuery.sampleIndex;
+    const progressFrac = progressQuery.point.frac;
 
-    // Timing, Sectors, Lap Completion & Telemetry Logging
+    // DRS detection is a directed crossing of its configured track coordinate.
+    // The resulting eligibility is available to the next 240 Hz force evaluation.
+    for (const zone of this.track.spec.drsZones) {
+      const detectionS = zone.detectionStartFrac * this.track.totalLengthM;
+      if (this.track.crossedForwardLine(
+        previousWorldX, previousWorldZ, this.x, this.z, detectionS
+      )) {
+        this.drsDetectionPassed = true;
+      }
+    }
+
+    // Timing and track-limit evaluation use directed line crossings between the
+    // previous and current physics states, not a progress-fraction tolerance.
     const [s1Frac, s2Frac] = this.track.spec.sectorSplits;
     if (this.sessionMode !== 'skidpad') {
-      if (cgQuery.offTrack && !cgQuery.inPitLane) {
+      if (progressQuery.offTrack && !progressQuery.inPitLane) {
         this.lapValid = false;
       }
 
-      if (this.currentSector === 1 && frac >= s1Frac && frac < s2Frac) {
-        const s1Time = this.currentLapTimeS - this.sectorStartTimeS;
+      const s1Crossing = this.track.crossedForwardLine(
+        previousWorldX, previousWorldZ, this.x, this.z, s1Frac * this.track.totalLengthM
+      );
+      const s2Crossing = this.track.crossedForwardLine(
+        previousWorldX, previousWorldZ, this.x, this.z, s2Frac * this.track.totalLengthM
+      );
+
+      if (this.currentSector === 1 && s1Crossing) {
+        const eventTimeS = this.currentLapTimeS - dt * (1 - s1Crossing.stepFraction);
+        const s1Time = eventTimeS - this.sectorStartTimeS;
         this.sectorTimesS[0] = s1Time;
         if (this.lapValid && (this.bestSectorTimesS[0] === null || s1Time < this.bestSectorTimesS[0])) {
           this.bestSectorTimesS[0] = s1Time;
         }
-        this.sectorStartTimeS = this.currentLapTimeS;
+        this.sectorStartTimeS = eventTimeS;
         this.currentSector = 2;
-      } else if (this.currentSector === 2 && frac >= s2Frac) {
-        const s2Time = this.currentLapTimeS - this.sectorStartTimeS;
+      } else if (this.currentSector === 2 && s2Crossing) {
+        const eventTimeS = this.currentLapTimeS - dt * (1 - s2Crossing.stepFraction);
+        const s2Time = eventTimeS - this.sectorStartTimeS;
         this.sectorTimesS[1] = s2Time;
         if (this.lapValid && (this.bestSectorTimesS[1] === null || s2Time < this.bestSectorTimesS[1])) {
           this.bestSectorTimesS[1] = s2Time;
         }
-        this.sectorStartTimeS = this.currentLapTimeS;
+        this.sectorStartTimeS = eventTimeS;
         this.currentSector = 3;
       }
 
-      // Detect start/finish line crossing (progress wraps from >0.85 to <0.15)
-      if (this.prevProgressFrac > 0.85 && frac < 0.15 && this.currentLapTimeS > 12) {
-        const s3Time = this.currentLapTimeS - this.sectorStartTimeS;
+      const startFinishCrossing = this.track.crossedForwardLine(
+        previousWorldX, previousWorldZ, this.x, this.z, 0
+      );
+      const lapEventTimeS = startFinishCrossing
+        ? this.currentLapTimeS - dt * (1 - startFinishCrossing.stepFraction)
+        : 0;
+
+      if (startFinishCrossing && this.currentSector === 3 && lapEventTimeS > 12) {
+        const s3Time = lapEventTimeS - this.sectorStartTimeS;
         this.sectorTimesS[2] = s3Time;
         if (this.lapValid && (this.bestSectorTimesS[2] === null || s3Time < this.bestSectorTimesS[2])) {
           this.bestSectorTimesS[2] = s3Time;
         }
 
-        const lapTime = this.currentLapTimeS;
+        const lapTime = lapEventTimeS;
         this.lastLapTimeS = lapTime;
         const sectors: [number, number, number] = [
           this.sectorTimesS[0] ?? lapTime * 0.33,
@@ -1080,9 +1111,9 @@ export class VehicleDynamicsEngine {
           this.completedLapCallback(record);
         }
 
-        // Reset for next lap
+        // Preserve the fraction of this physics step after the line crossing.
         this.currentLap++;
-        this.currentLapTimeS = 0;
+        this.currentLapTimeS = dt * (1 - startFinishCrossing.stepFraction);
         this.sectorStartTimeS = 0;
         this.currentSector = 1;
         this.sectorTimesS = [null, null, null];
@@ -1090,7 +1121,7 @@ export class VehicleDynamicsEngine {
         this.drsDetectionPassed = false;
         this.currentLapSamples = [];
       }
-      this.prevProgressFrac = frac;
+      this.prevProgressFrac = progressFrac;
     }
 
     // Record telemetry sample at 20Hz
@@ -1100,7 +1131,7 @@ export class VehicleDynamicsEngine {
       if (this.currentLapSamples.length < 4000) {
         this.currentLapSamples.push({
           t: this.currentLapTimeS,
-          distM: cgQuery.point.s,
+          distM: progressQuery.distanceAlongTrackM,
           speedKph: speedMps * 3.6,
           throttle: throttleCmd,
           brake: brakeInput,
@@ -1116,7 +1147,7 @@ export class VehicleDynamicsEngine {
     // Delta to best lap (interpolated by distance)
     let deltaToBestS = 0;
     if (this.bestLapSamples.length > 5 && this.sessionMode !== 'skidpad') {
-      const dist = cgQuery.point.s;
+      const dist = progressQuery.distanceAlongTrackM;
       for (let k = 0; k < this.bestLapSamples.length - 1; k++) {
         if (this.bestLapSamples[k + 1].distM >= dist) {
           const s0 = this.bestLapSamples[k];
@@ -1169,11 +1200,11 @@ export class VehicleDynamicsEngine {
       maxTireScrub,
       anyBottoming ? clamp(speedMps / 75, 0.3, 1) : 0,
       ack.centerSteerRad,
-      cgQuery.point.s,
-      frac,
-      cgQuery.lateralOffsetM,
-      cgQuery.offTrack,
-      cgQuery.inPitLane,
+      progressQuery.distanceAlongTrackM,
+      progressFrac,
+      progressQuery.lateralOffsetM,
+      progressQuery.offTrack,
+      progressQuery.inPitLane,
       deltaToBestS,
       trafficOutput,
       suspVel,
