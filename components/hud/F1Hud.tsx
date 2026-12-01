@@ -122,7 +122,42 @@ export const F1Hud: React.FC<F1HudProps> = ({
         `${idx === 0 ? 'M' : 'L'}${sx.toFixed(1)},${sy.toFixed(1)}`
       )
       .join(' ') + ' Z';
-    return { d: centerPath, roadOutline, toSvg };
+
+    const sampleAtFraction = (fraction: number) => {
+      const wrapped = ((fraction % 1) + 1) % 1;
+      return pts[Math.min(pts.length - 1, Math.floor(wrapped * pts.length))];
+    };
+    const lineAtFraction = (fraction: number) => {
+      const p = sampleAtFraction(fraction);
+      const halfWidth = p.width * 0.5;
+      const a = toSvg(
+        p.x - p.nx * halfWidth,
+        p.z - p.nz * halfWidth
+      );
+      const b = toSvg(
+        p.x + p.nx * halfWidth,
+        p.z + p.nz * halfWidth
+      );
+      return { x1: a[0], y1: a[1], x2: b[0], y2: b[1] };
+    };
+    const sectorMarkers = trackSpec.sectorSplits.map(lineAtFraction);
+    const startFinish = lineAtFraction(0);
+    const drsPaths = trackSpec.drsZones.map((zone) => {
+      const start = Math.floor((((zone.zoneStartFrac % 1) + 1) % 1) * pts.length);
+      const end = Math.floor((((zone.zoneEndFrac % 1) + 1) % 1) * pts.length);
+      const points: Array<[number, number]> = [];
+      let index = start;
+      for (let count = 0; count < pts.length; count++) {
+        const p = pts[index];
+        points.push(toSvg(p.x, p.z));
+        if (index === end) break;
+        index = (index + 1) % pts.length;
+      }
+      return points.map(([x, y], idx) =>
+        `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
+      ).join(' ');
+    });
+    return { d: centerPath, roadOutline, toSvg, sectorMarkers, startFinish, drsPaths };
   }, [trackSpec]);
 
   const rpmFrac = snapshot
@@ -287,6 +322,30 @@ export const F1Hud: React.FC<F1HudProps> = ({
                     stroke="rgba(255,255,255,0.42)"
                     strokeWidth="1.2"
                     strokeLinejoin="round"
+                  />
+                  {minimapPath.drsPaths.map((d, index) => (
+                    <path
+                      key={`drs-${index}`}
+                      d={d}
+                      fill="none"
+                      stroke="#00D2BE"
+                      strokeWidth="2.4"
+                      strokeLinecap="round"
+                    />
+                  ))}
+                  {minimapPath.sectorMarkers.map((line, index) => (
+                    <line
+                      key={`sector-${index}`}
+                      {...line}
+                      stroke="#94a3b8"
+                      strokeWidth="1"
+                      strokeDasharray="2 2"
+                    />
+                  ))}
+                  <line
+                    {...minimapPath.startFinish}
+                    stroke="#ffffff"
+                    strokeWidth="2"
                   />
                   <path
                     d={minimapPath.d}
