@@ -1,6 +1,6 @@
 import { ForceAccumulator, clearForceAccumulator } from './forceAccumulator';
-import { Quaternion, normalizeQuaternion, multiplyQuaternions, rotateVector } from './quaternion';
-import { Vector3, add, cross, scale } from './vector3';
+import { Quaternion, normalizeQuaternion, multiplyQuaternions, inverseRotateVector, rotateVector } from './quaternion';
+import { Vector3, add, cross, dot, magnitude, normalize, scale } from './vector3';
 
 export interface RigidBodyState {
   /** World position, metres. */
@@ -120,6 +120,203 @@ function combineRotation(
     omega = add(omega, scale(term.derivative.omega, dt * term.weight));
   }
   return { q: normalizeQuaternion(q), omega };
+}
+
+export interface StaticContactInput {
+  /** Contact point in world coordinates, metres. */
+  pointWorld: Vector3;
+  /** Unit normal pointing from the obstacle into the body. */
+  normalWorld: Vector3;
+  /** Positive overlap depth along the contact normal, metres. */
+  penetrationM: number;
+  restitution?: number;
+  friction?: number;
+  correctionFraction?: number;
+  maxCorrectionM?: number;
+  penetrationSlopM?: number;
+}
+
+export interface StaticContactResult {
+  normalImpulseNs: number;
+  tangentialImpulseNs: number;
+  closingSpeedMps: number;
+  positionalCorrectionM: number;
+  applied: boolean;
+}
+
+function inverseInertiaWorldMultiply(body: RigidBodyState, vectorWorld: Vector3): Vector3 {
+  const vectorBody = inverseRotateVector(body.orientationBodyToWorld, vectorWorld);
+  const inertia = body.inertiaBodyKgM2;
+  return rotateVector(body.orientationBodyToWorld, {
+    x: vectorBody.x / inertia.x,
+    y: vectorBody.y / inertia.y,
+    z: vectorBody.z / inertia.z,
+  });
+}
+
+function contactEffectiveInverseMass(
+  body: RigidBodyState,
+  leverArmWorld: Vector3,
+  directionWorld: Vector3
+): number {
+  const angularImpulseWorld = cross(leverArmWorld, directionWorld);
+  const angularVelocityChangeWorld = inverseInertiaWorldMultiply(body, angularImpulseWorld);
+  const angularPointVelocityChange = cross(angularVelocityChangeWorld, leverArmWorld);
+  return 1 / body.massKg + dot(directionWorld, angularPointVelocityChange);
+}
+
+/** Apply an instantaneous world-space impulse at a world-space point. */
+export function applyImpulseAtWorldPoint(
+  body: RigidBodyState,
+  impulseWorld: Vector3,
+  pointWorld: Vector3
+): void {
+  if (
+    ![impulseWorld.x, impulseWorld.y, impulseWorld.z, pointWorld.x, pointWorld.y, pointWorld.z]
+      .every(Number.isFinite)
+  ) {
+    throw new RangeError('Contact impulse and point must be finite');
+  }
+  const leverArmWorld = {
+    x: pointWorld.x - body.positionWorld.x,
+    y: pointWorld.y - body.positionWorld.y,
+    z: pointWorld.z - body.positionWorld.z,
+  };
+  const angularImpulseWorld = cross(leverArmWorld, impulseWorld);
+  const angularImpulseBody = inverseRotateVector(
+    body.orientationBodyToWorld,
+    angularImpulseWorld
+  );
+  const inertia = body.inertiaBodyKgM2;
+
+  body.velocityWorld = add(body.velocityWorld, scale(impulseWorld, 1 / body.massKg));
+  body.angularVelocityBody = add(body.angularVelocityBody, {
+    x: angularImpulseBody.x / inertia.x,
+    y: angularImpulseBody.y / inertia.y,
+    z: angularImpulseBody.z / inertia.z,
+  });
+}
+
+/**
+ * Resolve a single rigid-body contact against an immovable obstacle.
+ *
+ * The normal impulse and Coulomb-limited tangential impulse are applied at the
+ * specified contact point, including the corresponding angular impulse through
+ * the body's world orientation and diagonal body inertia. Small bounded
+ * positional correction is used only to remove residual overlap; it is not the
+ * primary collision response. Multiple simultaneous contacts and deformable
+ * barriers require a broader contact solver and are not represented here.
+ */
+export function resolveStaticContact(
+  body: RigidBodyState,
+  input: StaticContactInput
+): StaticContactResult {
+  validateMassProperties(body.massKg, body.inertiaBodyKgM2);
+  const finite = [
+    input.pointWorld.x, input.pointWorld.y, input.pointWorld.z,
+    input.normalWorld.x, input.normalWorld.y, input.normalWorld.z,
+    input.penetrationM,
+    input.restitution ?? 0,
+    input.friction ?? 0,
+    input.correctionFraction ?? 0.2,
+    input.maxCorrectionM ?? 0.05,
+    input.penetrationSlopM ?? 0.002,
+  ];
+  if (!finite.every(Number.isFinite) || input.penetrationM < 0) {
+    throw new RangeError('Static contact data must be finite and penetration non-negative');
+  }
+
+  const normal = normalize(input.normalWorld);
+  if (magnitude(normal) < 1e-9) {
+    throw new RangeError('Static contact normal must be non-zero');
+  }
+
+  const restitution = Math.max(0, Math.min(1, input.restitution ?? 0));
+  const friction = Math.max(0, input.friction ?? 0);
+  const correctionFraction = Math.max(0, Math.min(1, input.correctionFraction ?? 0.2));
+  const maxCorrectionM = Math.max(0, input.maxCorrectionM ?? 0.05);
+  const penetrationSlopM = Math.max(0, input.penetrationSlopM ?? 0.002);
+  const leverArmWorld = {
+    x: input.pointWorld.x - body.positionWorld.x,
+    y: input.pointWorld.y - body.positionWorld.y,
+    z: input.pointWorld.z - body.positionWorld.z,
+  };
+
+  const angularVelocityWorld = rotateVector(
+    body.orientationBodyToWorld,
+    body.angularVelocityBody
+  );
+  const pointVelocityWorld = add(
+    body.velocityWorld,
+    cross(angularVelocityWorld, leverArmWorld)
+  );
+  const closingSpeedMps = dot(pointVelocityWorld, normal);
+  let normalImpulseNs = 0;
+  let tangentialImpulseNs = 0;
+
+  if (closingSpeedMps < -1e-7) {
+    const normalInverseMass = contactEffectiveInverseMass(body, leverArmWorld, normal);
+    if (normalInverseMass > 1e-12) {
+      normalImpulseNs = -(1 + restitution) * closingSpeedMps / normalInverseMass;
+      const normalImpulse = scale(normal, normalImpulseNs);
+      applyImpulseAtWorldPoint(body, normalImpulse, input.pointWorld);
+
+      const updatedAngularVelocityWorld = rotateVector(
+        body.orientationBodyToWorld,
+        body.angularVelocityBody
+      );
+      const updatedPointVelocity = add(
+        body.velocityWorld,
+        cross(updatedAngularVelocityWorld, leverArmWorld)
+      );
+      const normalSpeedAfter = dot(updatedPointVelocity, normal);
+      const tangentVelocity = subtract(
+        updatedPointVelocity,
+        scale(normal, normalSpeedAfter)
+      );
+      const tangentSpeed = magnitude(tangentVelocity);
+
+      if (friction > 0 && tangentSpeed > 1e-7 && normalImpulseNs > 0) {
+        const tangentDirection = scale(tangentVelocity, 1 / tangentSpeed);
+        const tangentInverseMass = contactEffectiveInverseMass(
+          body,
+          leverArmWorld,
+          tangentDirection
+        );
+        if (tangentInverseMass > 1e-12) {
+          const unconstrainedTangentImpulse = -tangentSpeed / tangentInverseMass;
+          tangentialImpulseNs = Math.max(
+            -friction * normalImpulseNs,
+            Math.min(friction * normalImpulseNs, unconstrainedTangentImpulse)
+          );
+          applyImpulseAtWorldPoint(
+            body,
+            scale(tangentDirection, tangentialImpulseNs),
+            input.pointWorld
+          );
+        }
+      }
+    }
+  }
+
+  const positionalCorrectionM = Math.min(
+    maxCorrectionM,
+    Math.max(0, input.penetrationM - penetrationSlopM) * correctionFraction
+  );
+  if (positionalCorrectionM > 0) {
+    body.positionWorld = add(
+      body.positionWorld,
+      scale(normal, positionalCorrectionM)
+    );
+  }
+
+  return {
+    normalImpulseNs,
+    tangentialImpulseNs,
+    closingSpeedMps,
+    positionalCorrectionM,
+    applied: normalImpulseNs > 0 || positionalCorrectionM > 0,
+  };
 }
 
 /**
