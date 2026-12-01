@@ -24,7 +24,27 @@ function lerp(a: number, b: number, t: number): number {
  * with tangent, right lateral vector, banking-rotated surface up normal, curvature, and target speeds.
  */
 export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSamplePoint[] {
-  const nodes = spec.nodes;
+  // The canonical layout is authoritative when present. TrackSpec.nodes is
+  // retained as a compatibility adapter for older custom-track payloads.
+  const nodes: TrackNode[] = spec.canonicalLayout
+    ? spec.canonicalLayout.centreline.map((point) => ({
+        x: point.x,
+        y: point.y,
+        z: point.z,
+        width: point.leftWidthM + point.rightWidthM,
+        bankingDeg: (point.bankingRad * 180) / Math.PI,
+        camberDeg: (point.camberRad * 180) / Math.PI,
+        kerbLeft: Boolean(point.kerbLeftProfileId),
+        kerbRight: Boolean(point.kerbRightProfileId),
+        runoffLeft:
+          point.runoffLeftSurfaceId === 'gravel-default' ? 'gravel' :
+          point.runoffLeftSurfaceId === 'grass-default' ? 'grass' : 'tarmac',
+        runoffRight:
+          point.runoffRightSurfaceId === 'gravel-default' ? 'gravel' :
+          point.runoffRightSurfaceId === 'grass-default' ? 'grass' : 'tarmac',
+        speedHintKph: point.speedHintKph,
+      }))
+    : spec.nodes;
   const n = nodes.length;
   if (n < 4) return [];
 
