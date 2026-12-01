@@ -430,18 +430,20 @@ export class VehicleDynamicsEngine {
           zoneEndFrac: zone.zoneEndFrac,
           direction: 'forward' as const,
         }));
-    for (const dz of drsZoneEntries) {
-      const inZone = dz.direction === 'reverse'
-        ? dz.zoneStartFrac >= dz.zoneEndFrac
-          ? frac <= dz.zoneStartFrac && frac >= dz.zoneEndFrac
-          : frac <= dz.zoneStartFrac || frac >= dz.zoneEndFrac
-        : dz.zoneStartFrac <= dz.zoneEndFrac
-          ? frac >= dz.zoneStartFrac && frac <= dz.zoneEndFrac
-          : frac >= dz.zoneStartFrac || frac <= dz.zoneEndFrac;
-      if (inZone) {
-        inActiveAeroZone = true;
-        if (this.sessionMode !== 'traffic' || this.drsDetectionPassed || wakeIntensity > 0.1) {
-          drsAvailable = true;
+    if (!cgQuery.inPitLane) {
+      for (const dz of drsZoneEntries) {
+        const inZone = dz.direction === 'reverse'
+          ? dz.zoneStartFrac >= dz.zoneEndFrac
+            ? frac <= dz.zoneStartFrac && frac >= dz.zoneEndFrac
+            : frac <= dz.zoneStartFrac || frac >= dz.zoneEndFrac
+          : dz.zoneStartFrac <= dz.zoneEndFrac
+            ? frac >= dz.zoneStartFrac && frac <= dz.zoneEndFrac
+            : frac >= dz.zoneStartFrac || frac <= dz.zoneEndFrac;
+        if (inZone) {
+          inActiveAeroZone = true;
+          if (this.sessionMode !== 'traffic' || this.drsDetectionPassed || wakeIntensity > 0.1) {
+            drsAvailable = true;
+          }
         }
       }
     }
@@ -1088,35 +1090,39 @@ export class VehicleDynamicsEngine {
 
     // DRS detection is a directed crossing of its configured track coordinate.
     // The resulting eligibility is available to the next 240 Hz force evaluation.
-    const canonicalDrsZones = this.track.spec.canonicalLayout?.drsZones;
-    if (canonicalDrsZones) {
-      for (const zone of canonicalDrsZones) {
-        const detectionS = zone.detection.distanceFraction * this.track.totalLengthM;
-        const crossingDirection = zone.detection.crossingDirection === 'both'
-          ? 'both'
-          : zone.direction;
-        if (this.track.crossedLine(
-          previousWorldX,
-          previousWorldZ,
-          this.x,
-          this.z,
-          detectionS,
-          crossingDirection,
-          previousWorldY,
-          this.y
-        )) {
-          this.drsDetectionPassed = true;
+    if (!progressQuery.inPitLane) {
+      const canonicalDrsZones = this.track.spec.canonicalLayout?.drsZones;
+      if (canonicalDrsZones) {
+        for (const zone of canonicalDrsZones) {
+          const detectionS = zone.detection.distanceFraction * this.track.totalLengthM;
+          const crossingDirection = zone.detection.crossingDirection === 'both'
+            ? 'both'
+            : zone.direction;
+          if (this.track.crossedLine(
+            previousWorldX,
+            previousWorldZ,
+            this.x,
+            this.z,
+            detectionS,
+            crossingDirection,
+            previousWorldY,
+            this.y
+          )) {
+            this.drsDetectionPassed = true;
+          }
+        }
+      } else {
+        for (const zone of this.track.spec.drsZones) {
+          const detectionS = zone.detectionStartFrac * this.track.totalLengthM;
+          if (this.track.crossedForwardLine(
+            previousWorldX, previousWorldZ, this.x, this.z, detectionS, 0, previousWorldY, this.y
+          )) {
+            this.drsDetectionPassed = true;
+          }
         }
       }
-    } else {
-      for (const zone of this.track.spec.drsZones) {
-        const detectionS = zone.detectionStartFrac * this.track.totalLengthM;
-        if (this.track.crossedForwardLine(
-          previousWorldX, previousWorldZ, this.x, this.z, detectionS, 0, previousWorldY, this.y
-        )) {
-          this.drsDetectionPassed = true;
-        }
-      }
+  
+  
     }
 
     // Timing and track-limit evaluation use directed line crossings between the
@@ -1141,12 +1147,12 @@ export class VehicleDynamicsEngine {
         this.lapValid = false;
       }
 
-      const s1Crossing = this.track.crossedLine(
+      const s1Crossing = progressQuery.inPitLane ? null : this.track.crossedLine(
         previousWorldX, previousWorldZ, this.x, this.z, s1Frac * this.track.totalLengthM,
         canonicalSectors?.[0]?.crossingDirection ?? 'forward',
         previousWorldY, this.y
       );
-      const s2Crossing = this.track.crossedLine(
+      const s2Crossing = progressQuery.inPitLane ? null : this.track.crossedLine(
         previousWorldX, previousWorldZ, this.x, this.z, s2Frac * this.track.totalLengthM,
         canonicalSectors?.[1]?.crossingDirection ?? 'forward',
         previousWorldY, this.y
@@ -1172,7 +1178,7 @@ export class VehicleDynamicsEngine {
         this.currentSector = 3;
       }
 
-      const startFinishCrossing = this.track.crossedLine(
+      const startFinishCrossing = progressQuery.inPitLane ? null : this.track.crossedLine(
         previousWorldX, previousWorldZ, this.x, this.z,
         startFinishFrac * this.track.totalLengthM,
         this.track.spec.canonicalLayout?.startFinish.crossingDirection ?? 'forward',
