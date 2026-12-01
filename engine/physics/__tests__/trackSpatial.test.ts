@@ -91,6 +91,38 @@ function runTrackSpatialTests(): void {
   assert(runoffQuery.surface === 'grass' || runoffQuery.surface === 'gravel',
     'off-track surface resolves the side-specific runoff material');
 
+  // Directed geometric line crossing is sub-step interpolated and rejects reverse/off-road passes.
+  const sectorS = index.totalLengthM * 0.25;
+  const sectorPoint = index.positionAtS(sectorS);
+  const tangentLength = Math.hypot(sectorPoint.tx, sectorPoint.tz);
+  const tangentX = sectorPoint.tx / tangentLength;
+  const tangentZ = sectorPoint.tz / tangentLength;
+  const crossing = index.crossedForwardLine(
+    sectorPoint.x - tangentX * 5,
+    sectorPoint.z - tangentZ * 5,
+    sectorPoint.x + tangentX * 5,
+    sectorPoint.z + tangentZ * 5,
+    sectorS
+  );
+  assert(crossing !== null, 'forward pass through a sector line is detected');
+  near(crossing!.stepFraction, 0.5, 1e-5, 'crossing time is interpolated within the physics step');
+  assert(index.crossedForwardLine(
+    sectorPoint.x + tangentX * 5,
+    sectorPoint.z + tangentZ * 5,
+    sectorPoint.x - tangentX * 5,
+    sectorPoint.z - tangentZ * 5,
+    sectorS
+  ) === null, 'reverse pass through a sector line is rejected');
+
+  const outsideOffset = sectorPoint.width * 0.5 + 3;
+  assert(index.crossedForwardLine(
+    sectorPoint.x - tangentX * 5 + sectorPoint.nx * outsideOffset,
+    sectorPoint.z - tangentZ * 5 + sectorPoint.nz * outsideOffset,
+    sectorPoint.x + tangentX * 5 + sectorPoint.nx * outsideOffset,
+    sectorPoint.z + tangentZ * 5 + sectorPoint.nz * outsideOffset,
+    sectorS
+  ) === null, 'line crossing outside the road width is rejected');
+
   const farQuery = index.query(10000, -10000);
   assert(Number.isFinite(farQuery.lateralOffsetM), 'far-off-track query returns a finite result');
   assert(Number.isFinite(farQuery.groundY), 'far-off-track query returns a finite ground height');
