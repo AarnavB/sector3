@@ -18,7 +18,7 @@ import { createTireRelaxationState, evaluatePacejkaTire, stepTireRelaxation, ste
 import { stepPowertrain } from './powertrain';
 import { computeAckermannSteerAngles, evaluateCornerSuspension } from './suspension';
 import { TrackSpatialIndex, TrackQueryResult } from './trackSpatial';
-import { resolveTracksideBarrierProxyContact } from './trackCollision';
+import { CanonicalTrackObstacleIndex, resolveTracksideBarrierProxyContact } from './trackCollision';
 import { Vector3, add, cross, dot, normalize, scale, subtract } from './vector3';
 import { inverseRotateVector, quaternionFromSurfaceBasis, quaternionToEulerYXZ, rotateVector } from './quaternion';
 import { addBodyForce, addBodyTorque, addWorldForceAtBodyPoint, createForceAccumulator } from './forceAccumulator';
@@ -54,6 +54,7 @@ export class VehicleDynamicsEngine {
   public carSpec: CarSpec;
   public setup: CarSetup;
   public track: TrackSpatialIndex;
+  private readonly obstacleIndex: CanonicalTrackObstacleIndex;
   public weather: WeatherCondition;
   public sessionMode: SessionMode;
   public assists: AssistSettings;
@@ -153,6 +154,7 @@ export class VehicleDynamicsEngine {
     this.carSpec = carSpec;
     this.setup = { ...carSpec.defaultSetup };
     this.track = new TrackSpatialIndex(trackSpec);
+    this.obstacleIndex = new CanonicalTrackObstacleIndex(trackSpec.canonicalLayout);
     this.aeroEnvironment = sanitizeAeroEnvironment(trackSpec.aeroEnvironment);
     this.weather = weather;
     this.sessionMode = sessionMode;
@@ -1031,16 +1033,34 @@ export class VehicleDynamicsEngine {
     let progressQuery = this.track.query(this.x, this.z, this.trackSampleHint, this.y);
     this.trackSampleHint = progressQuery.sampleIndex;
     if (this.sessionMode !== 'skidpad') {
-      const isStreetBarrier =
-        this.track.spec.theme === 'street_night' ||
-        this.track.spec.theme === 'street_day' ||
-        this.track.spec.theme === 'harbor_monaco';
-      const barrierContact = resolveTracksideBarrierProxyContact(
-        this.rigidBody,
-        progressQuery,
-        { barrierHeightM: isStreetBarrier ? 1.45 : 1.1 }
-      );
-      if (barrierContact?.positionalCorrectionM) {
+      let collisionChangedState = false;
+      if (this.obstacleIndex.obstacleCount > 0) {
+        const obstacleContacts = this.obstacleIndex.resolveContacts(this.rigidBody, {
+          vehicleHalfWidthM: Math.max(
+            0.9,
+            Math.max(this.carSpec.chassis.frontTrackM, this.carSpec.chassis.rearTrackM) * 0.5 + 0.18
+          ),
+          vehicleHalfHeightM: Math.max(0.5, this.carSpec.chassis.cgHeightM + 0.22),
+          vehicleHalfLengthM: this.carSpec.chassis.wheelbaseM * 0.5 + 1.35,
+          maxContacts: 3,
+        });
+        collisionChangedState = obstacleContacts.length > 0;
+      } else {
+        // Compatibility fallback only for provisional legacy layouts without
+        // authored obstacle segments. Canonical obstacle data supersedes this
+        // generic outer-wall proxy when it exists.
+        const isStreetBarrier =
+          this.track.spec.theme === 'street_night' ||
+          this.track.spec.theme === 'street_day' ||
+          this.track.spec.theme === 'harbor_monaco';
+        const barrierContact = resolveTracksideBarrierProxyContact(
+          this.rigidBody,
+          progressQuery,
+          { barrierHeightM: isStreetBarrier ? 1.45 : 1.1 }
+        );
+        collisionChangedState = Boolean(barrierContact?.applied);
+      }
+      if (collisionChangedState) {
         progressQuery = this.track.query(this.x, this.z, this.trackSampleHint, this.y);
         this.trackSampleHint = progressQuery.sampleIndex;
       }
