@@ -359,8 +359,8 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       };
 
       const base = vertex;
-      pushSection(a, a.bankingRad, i);
-      pushSection(b, b.bankingRad, i + 1);
+      pushSection(a, a.bankingRad + a.camberRad, i);
+      pushSection(b, b.bankingRad + b.camberRad, i + 1);
       indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
       vertex += 4;
     }
