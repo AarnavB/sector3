@@ -415,12 +415,27 @@ export class VehicleDynamicsEngine {
       }
     }
 
-    // DRS / Active Aero availability & toggles
+    // DRS / Active Aero availability & toggles consume the canonical layout zone
+    // definitions where present. Reverse zones use a decreasing longitudinal interval.
     let drsAvailable = false;
     let inActiveAeroZone = false;
-    for (const dz of this.track.spec.drsZones) {
-      const inZone =
-        dz.zoneStartFrac <= dz.zoneEndFrac
+    const drsZoneEntries = this.track.spec.canonicalLayout
+      ? this.track.spec.canonicalLayout.drsZones.map((zone) => ({
+          zoneStartFrac: zone.zoneStartFraction,
+          zoneEndFrac: zone.zoneEndFraction,
+          direction: zone.direction,
+        }))
+      : this.track.spec.drsZones.map((zone) => ({
+          zoneStartFrac: zone.zoneStartFrac,
+          zoneEndFrac: zone.zoneEndFrac,
+          direction: 'forward' as const,
+        }));
+    for (const dz of drsZoneEntries) {
+      const inZone = dz.direction === 'reverse'
+        ? dz.zoneStartFrac >= dz.zoneEndFrac
+          ? frac <= dz.zoneStartFrac && frac >= dz.zoneEndFrac
+          : frac <= dz.zoneStartFrac || frac >= dz.zoneEndFrac
+        : dz.zoneStartFrac <= dz.zoneEndFrac
           ? frac >= dz.zoneStartFrac && frac <= dz.zoneEndFrac
           : frac >= dz.zoneStartFrac || frac <= dz.zoneEndFrac;
       if (inZone) {
@@ -1073,8 +1088,18 @@ export class VehicleDynamicsEngine {
     if (canonicalDrsZones) {
       for (const zone of canonicalDrsZones) {
         const detectionS = zone.detection.distanceFraction * this.track.totalLengthM;
-        if (this.track.crossedForwardLine(
-          previousWorldX, previousWorldZ, this.x, this.z, detectionS, 0, previousWorldY, this.y
+        const crossingDirection = zone.detection.crossingDirection === 'both'
+          ? 'both'
+          : zone.direction;
+        if (this.track.crossedLine(
+          previousWorldX,
+          previousWorldZ,
+          this.x,
+          this.z,
+          detectionS,
+          crossingDirection,
+          previousWorldY,
+          this.y
         )) {
           this.drsDetectionPassed = true;
         }
@@ -1112,13 +1137,15 @@ export class VehicleDynamicsEngine {
         this.lapValid = false;
       }
 
-      const s1Crossing = this.track.crossedForwardLine(
+      const s1Crossing = this.track.crossedLine(
         previousWorldX, previousWorldZ, this.x, this.z, s1Frac * this.track.totalLengthM,
-        0, previousWorldY, this.y
+        canonicalSectors?.[0]?.crossingDirection ?? 'forward',
+        previousWorldY, this.y
       );
-      const s2Crossing = this.track.crossedForwardLine(
+      const s2Crossing = this.track.crossedLine(
         previousWorldX, previousWorldZ, this.x, this.z, s2Frac * this.track.totalLengthM,
-        0, previousWorldY, this.y
+        canonicalSectors?.[1]?.crossingDirection ?? 'forward',
+        previousWorldY, this.y
       );
 
       if (this.currentSector === 1 && s1Crossing) {
@@ -1141,9 +1168,12 @@ export class VehicleDynamicsEngine {
         this.currentSector = 3;
       }
 
-      const startFinishCrossing = this.track.crossedForwardLine(
-        previousWorldX, previousWorldZ, this.x, this.z, startFinishFrac * this.track.totalLengthM,
-        0, previousWorldY, this.y
+      const startFinishCrossing = this.track.crossedLine(
+        previousWorldX, previousWorldZ, this.x, this.z,
+        startFinishFrac * this.track.totalLengthM,
+        this.track.spec.canonicalLayout?.startFinish.crossingDirection ?? 'forward',
+        previousWorldY,
+        this.y
       );
       const lapEventTimeS = startFinishCrossing
         ? this.currentLapTimeS - dt * (1 - startFinishCrossing.stepFraction)
