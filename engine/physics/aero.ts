@@ -211,13 +211,18 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
   const yawCos = Math.max(0, Math.cos(yawAngleRad));
   const wingYawScale = Math.pow(yawCos, 1.5);
 
-  const frontWingAngle = clamp(setup.frontWingAngle, 0, 60) + alphaAngleDeg;
-  const rearWingAngle = clamp(setup.rearWingAngle, 0, 60) + alphaAngleDeg;
-  let frontWingArea = smoothWingArea(frontWingAngle, spec.frontWingClPerDeg) * wingYawScale;
-  let rearWingArea = smoothWingArea(rearWingAngle, spec.rearWingClPerDeg) * wingYawScale;
+  const frontWingSetting = clamp(finite(setup.frontWingAngle, 0), 0, 60);
+  const rearWingSetting = clamp(finite(setup.rearWingAngle, 0), 0, 60);
+  const frontWingAreaPerDeg = Math.max(0, finite(spec.frontWingClPerDeg, 0));
+  const rearWingAreaPerDeg = Math.max(0, finite(spec.rearWingClPerDeg, 0));
+  const wingDragPerDeg = Math.max(0, finite(spec.wingCdPerDeg, 0));
+  const frontWingAngle = frontWingSetting + alphaAngleDeg;
+  const rearWingAngle = rearWingSetting + alphaAngleDeg;
+  let frontWingArea = smoothWingArea(frontWingAngle, frontWingAreaPerDeg) * wingYawScale;
+  let rearWingArea = smoothWingArea(rearWingAngle, rearWingAreaPerDeg) * wingYawScale;
 
-  let frontWingCdA = Math.max(0, setup.frontWingAngle) * Math.max(0, spec.wingCdPerDeg);
-  let rearWingCdA = Math.max(0, setup.rearWingAngle) * Math.max(0, spec.wingCdPerDeg);
+  let frontWingCdA = frontWingSetting * wingDragPerDeg;
+  let rearWingCdA = rearWingSetting * wingDragPerDeg;
 
   if (drsDeployment > 0) {
     rearWingArea *= 1 - clamp(spec.drsRearDownforceReduction, 0, 0.85) * drsDeployment;
@@ -232,10 +237,18 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
     rearWingCdA *= dragMultiplier;
   }
 
-  const frontLeftRh = finite(input.frontRideHeightLeftMm, input.frontRideHeightMm);
-  const frontRightRh = finite(input.frontRideHeightRightMm, input.frontRideHeightMm);
-  const rearLeftRh = finite(input.rearRideHeightLeftMm, input.rearRideHeightMm);
-  const rearRightRh = finite(input.rearRideHeightRightMm, input.rearRideHeightMm);
+  const fallbackRideHeight = finite(
+    input.frontRideHeightMm,
+    finite(setup.frontRideHeightMm, finite(spec.groundEffect.optimalRideHeightMm, 20))
+  );
+  const frontLeftRh = finite(input.frontRideHeightLeftMm, fallbackRideHeight);
+  const frontRightRh = finite(input.frontRideHeightRightMm, fallbackRideHeight);
+  const rearFallbackRideHeight = finite(
+    input.rearRideHeightMm,
+    finite(setup.rearRideHeightMm, finite(spec.groundEffect.optimalRideHeightMm, 20))
+  );
+  const rearLeftRh = finite(input.rearRideHeightLeftMm, rearFallbackRideHeight);
+  const rearRightRh = finite(input.rearRideHeightRightMm, rearFallbackRideHeight);
   const map = spec.groundEffect.rideHeightMap;
   const useMap = !!map;
   const leftMap = useMap ? interpolateAeroRideHeightMap(map!, frontLeftRh, rearLeftRh) : null;
@@ -255,15 +268,17 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
     const floorBaseArea = Math.max(0, finite(ge.peakClA, 0));
     const baseFrontShare = clamp(spec.aeroBalanceBaseFrontPct / 100, 0.3, 0.62);
     const baseRearShare = 1 - baseFrontShare;
+    const optimalRideHeightMm = finite(ge.optimalRideHeightMm, 20);
+    const stallRideHeightMm = finite(ge.stallRideHeightMm, 4);
     const sensitivity = Math.max(0, finite(ge.sensitivitySlope, 0.01)) * (ge.enabled ? 1 : 0.45);
     floorLeftFrontArea = floorBaseArea * baseFrontShare *
-      smoothRideHeightResponse(frontLeftRh, ge.optimalRideHeightMm, ge.stallRideHeightMm, sensitivity, ge.enabled);
+      smoothRideHeightResponse(frontLeftRh, optimalRideHeightMm, stallRideHeightMm, sensitivity, ge.enabled);
     floorRightFrontArea = floorBaseArea * baseFrontShare *
-      smoothRideHeightResponse(frontRightRh, ge.optimalRideHeightMm, ge.stallRideHeightMm, sensitivity, ge.enabled);
+      smoothRideHeightResponse(frontRightRh, optimalRideHeightMm, stallRideHeightMm, sensitivity, ge.enabled);
     floorLeftRearArea = floorBaseArea * baseRearShare *
-      smoothRideHeightResponse(rearLeftRh, ge.optimalRideHeightMm, ge.stallRideHeightMm, sensitivity, ge.enabled);
+      smoothRideHeightResponse(rearLeftRh, optimalRideHeightMm, stallRideHeightMm, sensitivity, ge.enabled);
     floorRightRearArea = floorBaseArea * baseRearShare *
-      smoothRideHeightResponse(rearRightRh, ge.optimalRideHeightMm, ge.stallRideHeightMm, sensitivity, ge.enabled);
+      smoothRideHeightResponse(rearRightRh, optimalRideHeightMm, stallRideHeightMm, sensitivity, ge.enabled);
   }
 
   const yawFloorScale = 0.82 + 0.18 * wingYawScale;
