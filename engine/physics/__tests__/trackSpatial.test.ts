@@ -1,4 +1,5 @@
 import { TrackSamplePoint, TrackSpec } from '../../types';
+import { createCanonicalTrackLayout } from '../../../data/trackBuilder';
 import { TrackSpatialIndex } from '../trackSpatial';
 
 function assert(condition: boolean, message: string): void {
@@ -89,6 +90,55 @@ function runTrackSpatialTests(): void {
     'elevated lateral contact remains on the upper branch');
   near(elevatedOffset.lateralOffsetM, 2, 1e-6,
     'elevated lateral offset preserves the signed right-side distance');
+
+  const canonicalSpec: TrackSpec = {
+    ...trackSpec,
+    geometryProvenance: {
+      method: 'manual-reconstruction',
+      confidence: 'provisional',
+      sourceName: 'Track spatial regression fixture',
+      notes: 'Synthetic regression fixture only.',
+    },
+  };
+  canonicalSpec.canonicalLayout = createCanonicalTrackLayout(canonicalSpec);
+  const canonicalIndex = new TrackSpatialIndex(canonicalSpec);
+  assert(canonicalIndex.samples.every((p) => p.roadSurfaceId === 'asphalt-default'),
+    'runtime samples retain stable surface IDs from the canonical layout');
+  const canonicalRoadQuery = canonicalIndex.query(
+    canonicalIndex.samples[5].x,
+    canonicalIndex.samples[5].z,
+    5
+  );
+  assert(canonicalRoadQuery.surfaceMaterialId === 'asphalt-default',
+    'spatial query resolves the surface ID from canonical layout data');
+  assert(canonicalRoadQuery.surfaceMaterial?.calibrationStatus === 'unvalidated',
+    'uncalibrated surface coefficients are explicitly identified, not applied as verified data');
+
+  // Left/right widths are not forced back into a symmetric road strip.
+  const asymmetricSamples = index.samples.map((point) => ({
+    ...point,
+    leftWidthM: 4,
+    rightWidthM: 8,
+  }));
+  const asymmetricIndex = new TrackSpatialIndex({
+    ...trackSpec,
+    sampledPoints: asymmetricSamples,
+  });
+  const asymmetricPoint = asymmetricSamples[15];
+  const withinWideRightEdge = asymmetricIndex.query(
+    asymmetricPoint.x + asymmetricPoint.nx * 7,
+    asymmetricPoint.z + asymmetricPoint.nz * 7,
+    15
+  );
+  assert(!withinWideRightEdge.offTrack && withinWideRightEdge.surface === 'asphalt',
+    'right-side asymmetric width extends the road to its authored 8m edge');
+  const outsideNarrowLeftEdge = asymmetricIndex.query(
+    asymmetricPoint.x - asymmetricPoint.nx * 5,
+    asymmetricPoint.z - asymmetricPoint.nz * 5,
+    15
+  );
+  assert(outsideNarrowLeftEdge.offTrack,
+    'left-side asymmetric width keeps the narrower 4m edge authoritative');
 
   const sampleIndex = Math.floor(index.samples.length * 0.17);
   const sample = index.samples[sampleIndex];
