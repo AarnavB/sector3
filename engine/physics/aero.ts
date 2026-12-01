@@ -113,8 +113,8 @@ function smoothRideHeightResponse(
   return clamp(highRideLoss * floorSeal, 0, 1.15);
 }
 
-function momentAt(pointM: Vector3, forceN: Vector3): Vector3 {
-  return cross(pointM, forceN);
+function momentAt(pointM: [number, number, number], forceN: Vector3): Vector3 {
+  return cross({ x: pointM[0], y: pointM[1], z: pointM[2] }, forceN);
 }
 
 export function createEmptyAeroTelemetry(): AeroTelemetry {
