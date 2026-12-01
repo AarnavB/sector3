@@ -4,7 +4,7 @@ import {
   AeroTelemetry,
   CarSetup,
 } from '../types';
-import { Vector3, cross, magnitude } from './vector3';
+import { Vector3, magnitude } from './vector3';
 import { interpolateAeroRideHeightMap } from './aeroMaps';
 
 export const DEFAULT_AERO_ENVIRONMENT: AeroEnvironment = {
@@ -113,8 +113,10 @@ function smoothRideHeightResponse(
   return clamp(highRideLoss * floorSeal, 0, 1.15);
 }
 
-function momentAt(pointM: [number, number, number], forceN: Vector3): Vector3 {
-  return cross({ x: pointM[0], y: pointM[1], z: pointM[2] }, forceN);
+function accumulateMoment(total: Vector3, pointM: [number, number, number], forceN: Vector3): void {
+  total.x += pointM[1] * forceN.z - pointM[2] * forceN.y;
+  total.y += pointM[2] * forceN.x - pointM[0] * forceN.z;
+  total.z += pointM[0] * forceN.y - pointM[1] * forceN.x;
 }
 
 export function createEmptyAeroTelemetry(): AeroTelemetry {
@@ -376,20 +378,15 @@ export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
   const forceFloorRear = { x: 0, y: -floorRearLoad, z: 0 };
   const forceDrag = { x: dragForceBodyN[0], y: dragForceBodyN[1], z: dragForceBodyN[2] };
   const forceSide = { x: sideForceN, y: 0, z: 0 };
-  const moments = [
-    momentAt(cpFrontWing, forceFrontWing),
-    momentAt(cpRearWing, forceRearWing),
-    momentAt(cpDrag, forceDrag),
-    momentAt(cpSide, forceSide),
-    momentAt(cpFloorFront, forceFloorFront),
-    momentAt(cpDiffuser, forceFloorRear),
-    momentAt(cpFloorFront, forceBodyFront),
-    momentAt(cpDiffuser, forceBodyRear),
-  ];
-  const totalMoment = moments.reduce(
-    (sum, item) => ({ x: sum.x + item.x, y: sum.y + item.y, z: sum.z + item.z }),
-    { x: 0, y: 0, z: 0 }
-  );
+  const totalMoment: Vector3 = { x: 0, y: 0, z: 0 };
+  accumulateMoment(totalMoment, cpFrontWing, forceFrontWing);
+  accumulateMoment(totalMoment, cpRearWing, forceRearWing);
+  accumulateMoment(totalMoment, cpDrag, forceDrag);
+  accumulateMoment(totalMoment, cpSide, forceSide);
+  accumulateMoment(totalMoment, cpFloorFront, forceFloorFront);
+  accumulateMoment(totalMoment, cpDiffuser, forceFloorRear);
+  accumulateMoment(totalMoment, cpFloorFront, forceBodyFront);
+  accumulateMoment(totalMoment, cpDiffuser, forceBodyRear);
 
   const telemetry: AeroTelemetry = {
     dynamicPressurePa: q,
