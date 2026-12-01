@@ -960,10 +960,12 @@ export class TrackSpatialIndex {
     const inPitWindow = entry > exit
       ? fraction >= entry || fraction <= exit
       : fraction >= entry && fraction <= exit;
-    const inPitLane =
-      inPitWindow &&
-      lateralOffsetM > rightWidthM + 1.2 &&
-      lateralOffsetM < rightWidthM + 7.5;
+    let inPitLane =
+      this.spec.canonicalLayout?.pitLane
+        ? false
+        : inPitWindow &&
+          lateralOffsetM > rightWidthM + 1.2 &&
+          lateralOffsetM < rightWidthM + 7.5;
 
     let surface: SurfaceType = 'asphalt';
     let offTrack = false;
@@ -1022,10 +1024,24 @@ export class TrackSpatialIndex {
         ? kerbProfile?.surfaceId ?? (lateralOffsetM < 0 ? point.kerbLeftSurfaceId : point.kerbRightSurfaceId) ?? 'kerb-default' :
       offTrack ? runoffSurfaceId ?? surface :
       point.roadSurfaceId ?? 'asphalt-default';
-    const surfaceMaterial =
+    let surfaceMaterial =
       this.surfaceMaterialsById.get(surfaceMaterialId) ??
       this.surfaceMaterialsByType.get(surface) ??
       null;
+    let pitLaneDistanceAlongM: number | undefined;
+    let pitLaneLateralOffsetM: number | undefined;
+
+    const canonicalPitLane = this.queryCanonicalPitLane(x, z, worldY);
+    if (canonicalPitLane) {
+      surface = canonicalPitLane.surface;
+      surfaceMaterialId = canonicalPitLane.surfaceMaterialId;
+      surfaceMaterial = canonicalPitLane.surfaceMaterial;
+      groundY = canonicalPitLane.groundY;
+      offTrack = false;
+      inPitLane = true;
+      pitLaneDistanceAlongM = canonicalPitLane.distanceAlongM;
+      pitLaneLateralOffsetM = canonicalPitLane.lateralOffsetM;
+    }
 
     return {
       sampleIndex,
@@ -1040,6 +1056,8 @@ export class TrackSpatialIndex {
       offTrack,
       inPitLane,
       kerbBumpHeightM,
+      pitLaneDistanceAlongM,
+      pitLaneLateralOffsetM,
     };
   }
 
