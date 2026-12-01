@@ -217,23 +217,108 @@ function runTrackSpatialTests(): void {
       rightWidthM: 5,
       entryConnectorId: 'test-pit-entry',
       exitConnectorId: 'test-pit-exit',
+      entryConnector: {
+        id: 'test-pit-entry',
+        kind: 'entry',
+        mainTrackDistanceFraction: 0.125,
+        mainTrackLateralOffsetM: 8,
+        centreline: [
+          {
+            id: 'test-entry-0', x: -8, y: 1.5, z: 50,
+            leftWidthM: 3.5, rightWidthM: 3.5, bankingRad: 0, camberRad: 0,
+            roadSurfaceId: 'asphalt-default',
+            runoffLeftSurfaceId: 'grass-default', runoffRightSurfaceId: 'grass-default',
+          },
+          {
+            id: 'test-entry-1', x: -14, y: 0.75, z: 45,
+            leftWidthM: 3.5, rightWidthM: 3.5, bankingRad: 0, camberRad: 0,
+            roadSurfaceId: 'asphalt-default',
+            runoffLeftSurfaceId: 'grass-default', runoffRightSurfaceId: 'grass-default',
+          },
+          {
+            id: 'test-entry-2', x: -20, y: 0, z: 40,
+            leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0,
+            roadSurfaceId: 'asphalt-default',
+            runoffLeftSurfaceId: 'grass-default', runoffRightSurfaceId: 'grass-default',
+          },
+        ],
+      },
+      exitConnector: {
+        id: 'test-pit-exit',
+        kind: 'exit',
+        mainTrackDistanceFraction: 0.375,
+        mainTrackLateralOffsetM: 8,
+        centreline: [
+          {
+            id: 'test-exit-0', x: -30, y: 0, z: 40,
+            leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0,
+            roadSurfaceId: 'asphalt-default',
+            runoffLeftSurfaceId: 'grass-default', runoffRightSurfaceId: 'grass-default',
+          },
+          {
+            id: 'test-exit-1', x: -15, y: 2, z: 65,
+            leftWidthM: 3.5, rightWidthM: 3.5, bankingRad: 0, camberRad: 0,
+            roadSurfaceId: 'asphalt-default',
+            runoffLeftSurfaceId: 'grass-default', runoffRightSurfaceId: 'grass-default',
+          },
+          {
+            id: 'test-exit-2', x: 50, y: 4, z: 108,
+            leftWidthM: 3.5, rightWidthM: 3.5, bankingRad: 0, camberRad: 0,
+            roadSurfaceId: 'asphalt-default',
+            runoffLeftSurfaceId: 'grass-default', runoffRightSurfaceId: 'grass-default',
+          },
+        ],
+      },
       pitBoxIds: [],
       speedLimitKph: 80,
     },
   };
   const pitValidation = validateCanonicalTrackLayout(pitLaneLayout);
-  assert(pitValidation.valid, 'authored pit-lane source passes canonical validation');
+  assert(pitValidation.valid, 'connected pit-lane route passes canonical validation');
+  const brokenPitLane = {
+    ...pitLaneLayout,
+    pitLane: {
+      ...pitLaneLayout.pitLane!,
+      entryConnector: {
+        ...pitLaneLayout.pitLane!.entryConnector,
+        centreline: pitLaneLayout.pitLane!.entryConnector.centreline.map((point, index) =>
+          index === 2 ? { ...point, x: point.x - 2 } : point
+        ),
+      },
+    },
+  };
+  const brokenPitValidation = validateCanonicalTrackLayout(brokenPitLane);
+  assert(!brokenPitValidation.valid &&
+    brokenPitValidation.errors.some((error) => error.includes('must join the first pit-lane point')),
+    'disconnected pit entry geometry is rejected by canonical validation');
   const pitSpec: TrackSpec = { ...canonicalSpec, canonicalLayout: pitLaneLayout };
   const pitIndex = new TrackSpatialIndex(pitSpec);
-  const pitQuery = pitIndex.query(510, 500);
+  const entryQuery = pitIndex.query(-14, 0.75, undefined, 0.75);
+  assert(entryQuery.inPitLane && !entryQuery.offTrack,
+    'entry connector is a driveable canonical pit surface');
+  const pitQuery = pitIndex.query(-25, 0, undefined, 0);
   assert(pitQuery.inPitLane && !pitQuery.offTrack,
-    'canonical pit-lane geometry classifies its own road independently of main-track lateral offsets');
-  near(pitQuery.pitLaneDistanceAlongM ?? -1, 10, 1e-6,
-    'pit lane exposes an independent longitudinal coordinate');
+    'canonical pit-lane geometry classifies its road independently of main-track lateral offsets');
+  assert((pitQuery.pitLaneDistanceAlongM ?? -1) > 15,
+    'pit-route distance includes the approach connector before the pit-lane centreline');
+  assert((pitQuery.pitLaneProgressFraction ?? 0) > 0 && (pitQuery.pitLaneProgressFraction ?? 1) < 1,
+    'pit route exposes normalised entry-to-exit progress');
+  assert(pitQuery.distanceAlongTrackM > pitIndex.totalLengthM * 0.125 &&
+    pitQuery.distanceAlongTrackM < pitIndex.totalLengthM * 0.375,
+    'pit-lane route maps its physical progress between its main-track entry and exit anchors');
+  const exitQuery = pitIndex.query(17.5, 3, undefined, 3);
+  assert(exitQuery.inPitLane,
+    'exit connector is indexed as part of the driveable pit route');
+  assert(exitQuery.distanceAlongTrackM > pitQuery.distanceAlongTrackM,
+    'mapped main-track distance advances monotonically through pit entry, lane and exit');
   near(pitQuery.groundY, 0.02, 1e-6,
     'pit-lane contact height matches its rendered 20 mm lift');
   assert(pitQuery.surfacePoint !== undefined,
     'separate pit-lane query exposes its own physical contact frame');
+  near(pitQuery.surfacePoint!.frac,
+    pitQuery.distanceAlongTrackM / pitIndex.totalLengthM,
+    1e-9,
+    'pit-lane contact frame carries the mapped main-track progress coordinate');
   near(pitQuery.surfacePoint!.tx, 1, 1e-6,
     'pit-lane contact tangent comes from the pit-lane centreline');
   near(pitQuery.surfacePoint!.ux, 0, 1e-6,

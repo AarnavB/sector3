@@ -12,6 +12,7 @@ import {
   VolumeX,
   Wrench,
 } from 'lucide-react';
+import { getPitLaneRouteCentreline } from '@/engine/physics/pitLaneGeometry';
 import {
   CameraMode,
   CarPhysicsSnapshot,
@@ -86,7 +87,8 @@ export const F1Hud: React.FC<F1HudProps> = ({
 }) => {
   const minimapPath = useMemo(() => {
     const pts = trackSpec.sampledPoints ?? [];
-    const pitPoints = trackSpec.canonicalLayout?.pitLane?.centreline ?? [];
+    const pitLane = trackSpec.canonicalLayout?.pitLane;
+    const pitPoints = pitLane ? getPitLaneRouteCentreline(pitLane) : [];
     if (pts.length < 4 || trackSpec.id === 'skidpad') return null;
     let minX = Infinity,
       maxX = -Infinity,

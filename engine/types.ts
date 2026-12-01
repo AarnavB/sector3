@@ -489,13 +489,27 @@ export interface TrackDrsZoneReference {
   direction: 'forward' | 'reverse';
 }
 
+export interface TrackPitLaneConnector {
+  id: string;
+  kind: 'entry' | 'exit';
+  /** Ordered travel path: main-track attachment -> pit lane for entry, pit lane -> main track for exit. */
+  centreline: TrackCanonicalCentrelinePoint[];
+  /** Main-track arc-length fraction at the connector's circuit attachment. */
+  mainTrackDistanceFraction: number;
+  /** Signed offset from the main-track centreline; positive is right of forward travel. */
+  mainTrackLateralOffsetM: number;
+}
+
 export interface TrackPitLaneGeometry {
   id: string;
   centreline: TrackCanonicalCentrelinePoint[];
   leftWidthM: number;
   rightWidthM: number;
+  /** Stable references retained for external data compatibility; must match connector.id. */
   entryConnectorId: string;
   exitConnectorId: string;
+  entryConnector: TrackPitLaneConnector;
+  exitConnector: TrackPitLaneConnector;
   pitBoxIds: string[];
   speedLimitKph: number;
 }

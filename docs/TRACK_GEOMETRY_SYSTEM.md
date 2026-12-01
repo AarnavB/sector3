@@ -352,3 +352,17 @@ The 240 Hz verification output also reported track sample integrity for all 29 c
 **Deployment status:** the separate Vercel status check reports `failure` with a `build-rate-limit` target. The GitHub Actions production build passed; no successful Vercel deployment is claimed. Dependency installation also reported one critical-severity npm audit finding; it was not investigated or remediated in this Stage 5 pass.
 
 The implementation remains a partial Stage 5 migration. All 28 named real-world circuits remain provisional compact reconstructions; the skidpad is synthetic. Canonical obstacle records, connected pit connectors and pit boxes, per-region wet surface data, adaptive geometry sampling, full vehicle collision shapes/CCD, and browser verification remain incomplete.
+
+
+## Stage 5 continuation — connected pit-route geometry
+
+**Updated:** 2026-12-01
+
+- Canonical pit lanes now require explicit, ordered entry and exit connector polylines. Each connector carries a main-track attachment fraction and signed lateral offset; its circuit endpoint is validated against that attachment.
+- Connector continuity is validated: the entry connector must meet the first pit-lane point and the exit connector must start at the final pit-lane point. Connector IDs, point IDs, widths, surfaces and finite geometry are checked.
+- The physics spatial index now indexes one ordered route (entry connector → pit lane → exit connector), including independent surface frames and the existing grid acceleration.
+- Pit-route arc length maps monotonically between the declared main-track entry and exit distances. Physics query results expose route distance/progress and a continuous main-lap coordinate, which traffic-gap and session progress paths now consume.
+- The rendered pit ribbon, HUD minimap and circuit-selection preview share the same concatenated route helper, so connector segments are no longer invisible gaps in the displayed route.
+- A synthetic geometry regression fixture exercises entry, pit-lane and exit queries and asserts attachment/progress mapping. It is test geometry only; no circuit-specific pit coordinates have been invented.
+
+Pit boxes and their service/occupancy interactions are still not authored or simulated. No current named circuit includes source-backed pit-lane connectors. Main-track boundary merging and actual venue-specific route data remain required before this can be described as a complete pit system.

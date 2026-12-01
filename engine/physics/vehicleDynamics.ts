@@ -359,7 +359,9 @@ export class VehicleDynamicsEngine {
     // Query track at CG
     const cgQuery = this.track.query(this.x, this.z, this.trackSampleHint, this.y);
     this.trackSampleHint = cgQuery.sampleIndex;
-    const frac = cgQuery.point.frac;
+    const frac = this.track.totalLengthM > 0
+      ? cgQuery.distanceAlongTrackM / this.track.totalLengthM
+      : 0;
 
     // Wake calculation uses the authoritative chassis heading and track-relative
     // positions of AI cars. Influence combines continuously, with no proximity gate.
@@ -397,7 +399,7 @@ export class VehicleDynamicsEngine {
           color: ai.color,
         });
 
-        let gapM = ai.s - cgQuery.point.s;
+        let gapM = ai.s - cgQuery.distanceAlongTrackM;
         if (gapM < -this.track.totalLengthM * 0.5) gapM += this.track.totalLengthM;
         if (gapM > this.track.totalLengthM * 0.5) gapM -= this.track.totalLengthM;
         const alignment = clamp(dot(playerForwardWorld, aiForward), 0, 1);
@@ -1090,7 +1092,9 @@ export class VehicleDynamicsEngine {
         this.trackSampleHint = progressQuery.sampleIndex;
       }
     }
-    const progressFrac = progressQuery.point.frac;
+    const progressFrac = this.track.totalLengthM > 0
+      ? progressQuery.distanceAlongTrackM / this.track.totalLengthM
+      : 0;
 
     // DRS detection is a directed crossing of its configured track coordinate.
     // The resulting eligibility is available to the next 240 Hz force evaluation.

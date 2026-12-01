@@ -1,6 +1,7 @@
 import type {
   CanonicalTrackLayout,
   TrackCanonicalCentrelinePoint,
+  TrackPitLaneConnector,
   TrackSurfacePhysicalProperties,
 } from '../types';
 
@@ -288,6 +289,113 @@ export function validateCanonicalTrackLayout(
     layout.pitLane.centreline.forEach((point, index) =>
       validatePoint(point, index, surfaceIds, kerbIds, errors, 'pitLane.centreline')
     );
+
+    if (layout.pitLane.entryConnectorId !== layout.pitLane.entryConnector.id) {
+      errors.push('pit lane entry connector reference does not match the authored connector id');
+    }
+    if (layout.pitLane.exitConnectorId !== layout.pitLane.exitConnector.id) {
+      errors.push('pit lane exit connector reference does not match the authored connector id');
+    }
+
+    const trackAttachment = (fraction: number, lateralOffsetM: number) => {
+      const points = layout.centreline;
+      const segmentLengths = points.map((point, index) => {
+        const next = points[(index + 1) % points.length];
+        return Math.hypot(next.x - point.x, next.y - point.y, next.z - point.z);
+      });
+      const total = segmentLengths.reduce((sum, length) => sum + length, 0);
+      let target = fraction * total;
+      let index = 0;
+      while (index < segmentLengths.length - 1 && target > segmentLengths[index]) {
+        target -= segmentLengths[index];
+        index++;
+      }
+      const a = points[index];
+      const b = points[(index + 1) % points.length];
+      const t = segmentLengths[index] > 1e-9 ? target / segmentLengths[index] : 0;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dz = b.z - a.z;
+      const horizontalLength = Math.hypot(dx, dz);
+      const rightX = horizontalLength > 1e-9 ? -dz / horizontalLength : 1;
+      const rightZ = horizontalLength > 1e-9 ? dx / horizontalLength : 0;
+      return {
+        x: a.x + dx * t + rightX * lateralOffsetM,
+        y: a.y + dy * t,
+        z: a.z + dz * t + rightZ * lateralOffsetM,
+      };
+    };
+    const distance3 = (
+      a: { x: number; y: number; z: number },
+      b: { x: number; y: number; z: number }
+    ) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+    const validateConnector = (
+      connector: TrackPitLaneConnector,
+      expectedKind: 'entry' | 'exit',
+      label: string
+    ) => {
+      if (connector.kind !== expectedKind) {
+        errors.push(label + ': connector kind must be ' + expectedKind);
+      }
+      if (connector.centreline.length < 2) {
+        errors.push(label + ': connector requires at least two centreline points');
+      }
+      if (
+        !finite(connector.mainTrackDistanceFraction) ||
+        connector.mainTrackDistanceFraction < 0 ||
+        connector.mainTrackDistanceFraction >= 1 ||
+        !finite(connector.mainTrackLateralOffsetM)
+      ) {
+        errors.push(label + ': main-track attachment fraction and lateral offset must be finite; fraction must be in [0,1)');
+      }
+      uniqueIds(connector.centreline.map((point) => point.id), label + ' centreline');
+      connector.centreline.forEach((point, index) =>
+        validatePoint(point, index, surfaceIds, kerbIds, errors, label + '.centreline')
+      );
+      if (connector.centreline.length < 2 ||
+          !finite(connector.mainTrackDistanceFraction) ||
+          connector.mainTrackDistanceFraction < 0 ||
+          connector.mainTrackDistanceFraction >= 1 ||
+          !finite(connector.mainTrackLateralOffsetM)) return;
+
+      const anchor = trackAttachment(
+        connector.mainTrackDistanceFraction,
+        connector.mainTrackLateralOffsetM
+      );
+      const trackEndpoint = expectedKind === 'entry'
+        ? connector.centreline[0]
+        : connector.centreline[connector.centreline.length - 1];
+      if (distance3(anchor, trackEndpoint) > 1) {
+        errors.push(label + ': connector track endpoint must meet its authored main-track attachment within 1 m');
+      }
+    };
+
+    validateConnector(layout.pitLane.entryConnector, 'entry', 'pit lane entry connector');
+    validateConnector(layout.pitLane.exitConnector, 'exit', 'pit lane exit connector');
+
+    if (
+      layout.pitLane.entryConnector.centreline.length >= 2 &&
+      distance3(
+        layout.pitLane.entryConnector.centreline[layout.pitLane.entryConnector.centreline.length - 1],
+        layout.pitLane.centreline[0]
+      ) > 0.25
+    ) {
+      errors.push('pit lane entry connector must join the first pit-lane point within 0.25 m');
+    }
+    if (
+      layout.pitLane.exitConnector.centreline.length >= 2 &&
+      distance3(
+        layout.pitLane.exitConnector.centreline[0],
+        layout.pitLane.centreline[layout.pitLane.centreline.length - 1]
+      ) > 0.25
+    ) {
+      errors.push('pit lane exit connector must join the final pit-lane point within 0.25 m');
+    }
+    if (layout.pitLane.entryConnector.mainTrackDistanceFraction ===
+        layout.pitLane.exitConnector.mainTrackDistanceFraction) {
+      errors.push('pit lane entry and exit must attach at different main-track fractions');
+    }
   }
 
   return { valid: errors.length === 0, errors, warnings };

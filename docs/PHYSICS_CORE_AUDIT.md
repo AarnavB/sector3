@@ -373,3 +373,13 @@ The branch's validation workflow completed `npm ci`, TypeScript typecheck, physi
 No live browser simulation or visual driving/collision scenario was run. The Vercel status remains a provider-side `build-rate-limit` failure despite the successful GitHub Actions production build. `npm ci` reported one critical-severity dependency audit finding; no dependency security remediation was performed here.
 
 **Stage status remains partial, not complete:** the existing named circuit catalogue is still provisional and not survey-verified; current catalogue layouts contain no authored per-circuit obstacle segments or connected pit entry/exit and pit boxes; wet/water surface regions are incomplete; custom-track UI migration, adaptive geometry sampling, swept collision detection/full vehicle colliders and live browser verification remain outstanding.
+
+
+### Connected pit-route continuation — 2026-12-01
+
+- Added explicit entry/exit connector polylines, anchored to a main-track distance fraction and lateral offset. Canonical validation checks anchor proximity, route joins, connector IDs, point IDs and geometry.
+- Physics and rendering now consume the connected entry → pit lane → exit path. The pit-route arc coordinate maps across the main-circuit progress interval so telemetry/race progress does not jump to an unrelated nearest-road projection while on pit road.
+- Traffic gap and snapshot progress use the mapped spatial-query distance. DRS and lap/sector/start-finish event suppression on the separate pit surface remains in place.
+- Added synthetic regression coverage for both connectors, pit-lane progress, contact frame and mapped main-track coordinate. No named track pit route was fabricated.
+
+Pit boxes, pit-stop servicing/occupancy, source-backed per-circuit connectors, connected surface boundary blending and live browser verification remain outstanding. Stage 5 remains partial until these and the other catalog geometry/data gaps are resolved.

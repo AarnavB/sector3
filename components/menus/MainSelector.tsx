@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { CloudRain, Flag, Play, Settings, Sliders, Sun, Trophy, Wrench } from 'lucide-react';
 import { CAR_LIST } from '@/data/cars';
 import { TRACK_LIST } from '@/data/tracks';
+import { getPitLaneRouteCentreline } from '@/engine/physics/pitLaneGeometry';
 import {
   CarEraId,
   SessionMode,
@@ -32,7 +33,8 @@ interface MainSelectorProps {
 const TrackSilhouette: React.FC<{ track: TrackSpec; active: boolean }> = ({ track, active }) => {
   const path = useMemo(() => {
     const pts = track.sampledPoints ?? [];
-    const pitPoints = track.canonicalLayout?.pitLane?.centreline ?? [];
+    const pitLane = track.canonicalLayout?.pitLane;
+    const pitPoints = pitLane ? getPitLaneRouteCentreline(pitLane) : [];
     if (pts.length < 4 || track.id === 'skidpad') return null;
     let minX = Infinity,
       maxX = -Infinity,

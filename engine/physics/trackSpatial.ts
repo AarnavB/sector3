@@ -1,5 +1,6 @@
 import { SurfaceType, TrackKerbProfile, TrackNode, TrackSamplePoint, TrackSpec, TrackSurfaceDefinition, TrackPitLaneGeometry } from '../types';
 import { assertCanonicalTrackLayout } from './trackGeometryValidation';
+import { getPitLaneRouteCentreline } from './pitLaneGeometry';
 
 /** Shared legacy barrier-envelope offset used by the current renderer and proxy collision. */
 export const TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M = 14.5;
@@ -440,6 +441,8 @@ export interface TrackQueryResult {
   kerbBumpHeightM: number;
   pitLaneDistanceAlongM?: number;
   pitLaneLateralOffsetM?: number;
+  /** 0..1 progress over entry connector + pit lane + exit connector. */
+  pitLaneProgressFraction?: number;
   /** Contact frame for independent surfaces such as a separate canonical pit lane. */
   surfacePoint?: TrackSamplePoint;
 }
@@ -536,6 +539,8 @@ interface CompiledPitLaneSegment {
 
 interface PitLaneQueryResult {
   distanceAlongM: number;
+  progressFraction: number;
+  mappedTrackDistanceM: number;
   lateralOffsetM: number;
   groundY: number;
   surfaceMaterialId: string;
@@ -557,6 +562,9 @@ export class TrackSpatialIndex {
   private readonly surfaceMaterialsByType = new Map<SurfaceType, TrackSurfaceDefinition>();
   private readonly pitLaneSegments: CompiledPitLaneSegment[] = [];
   private readonly pitLaneCells = new Map<string, number[]>();
+  private pitLaneRouteLengthM = 0;
+  private pitLaneEntryTrackDistanceM = 0;
+  private pitLaneTrackSpanM = 0;
   private readonly visitedSegments: Uint32Array;
   private queryStamp = 0;
   private minCellX = 0;
@@ -577,7 +585,6 @@ export class TrackSpatialIndex {
       }
     }
     this.isSkidpad = spec.id === 'skidpad';
-    this.buildPitLaneIndex(spec.canonicalLayout?.pitLane ?? null);
     this.samples =
       spec.sampledPoints && spec.sampledPoints.length > 0
         ? spec.sampledPoints
@@ -592,16 +599,20 @@ export class TrackSpatialIndex {
       this.totalLengthM = 0;
     }
 
+    this.buildPitLaneIndex(spec.canonicalLayout?.pitLane ?? null);
     this.visitedSegments = new Uint32Array(this.samples.length);
     this.buildSegmentGrid();
   }
 
   private buildPitLaneIndex(pitLane: TrackPitLaneGeometry | null): void {
-    if (!pitLane || pitLane.centreline.length < 2) return;
+    if (!pitLane || pitLane.centreline.length < 2 || this.totalLengthM <= 0) return;
+    const route = getPitLaneRouteCentreline(pitLane);
+    if (route.length < 2) return;
+
     let distanceAlongM = 0;
-    for (let i = 0; i < pitLane.centreline.length - 1; i++) {
-      const a = pitLane.centreline[i];
-      const b = pitLane.centreline[i + 1];
+    for (let i = 0; i < route.length - 1; i++) {
+      const a = route[i];
+      const b = route[i + 1];
       const lengthM = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
       if (lengthM < 1e-5) continue;
       const extent = Math.max(
@@ -633,6 +644,15 @@ export class TrackSpatialIndex {
         }
       }
     }
+
+    this.pitLaneRouteLengthM = distanceAlongM;
+    this.pitLaneEntryTrackDistanceM =
+      pitLane.entryConnector.mainTrackDistanceFraction * this.totalLengthM;
+    const exitTrackDistanceM =
+      pitLane.exitConnector.mainTrackDistanceFraction * this.totalLengthM;
+    this.pitLaneTrackSpanM =
+      ((exitTrackDistanceM - this.pitLaneEntryTrackDistanceM) % this.totalLengthM +
+        this.totalLengthM) % this.totalLengthM;
   }
 
   private queryCanonicalPitLane(x: number, z: number, worldY?: number): PitLaneQueryResult | null {
@@ -731,9 +751,18 @@ export class TrackSpatialIndex {
     const xAt = best.px;
     const yAt = best.py;
     const zAt = best.pz;
+    const progressFraction = this.pitLaneRouteLengthM > 0
+      ? Math.max(0, Math.min(1, distanceAlongM / this.pitLaneRouteLengthM))
+      : 0;
+    const mappedTrackDistanceM = this.totalLengthM > 0
+      ? (
+          (this.pitLaneEntryTrackDistanceM + this.pitLaneTrackSpanM * progressFraction) %
+          this.totalLengthM + this.totalLengthM
+        ) % this.totalLengthM
+      : 0;
     const point: TrackSamplePoint = {
-      s: distanceAlongM,
-      frac: 0,
+      s: mappedTrackDistanceM,
+      frac: this.totalLengthM > 0 ? mappedTrackDistanceM / this.totalLengthM : 0,
       x: xAt,
       y: yAt,
       z: zAt,
@@ -761,6 +790,8 @@ export class TrackSpatialIndex {
     };
     return {
       distanceAlongM,
+      progressFraction,
+      mappedTrackDistanceM,
       lateralOffsetM: best.lateral,
       groundY: best.py + best.lateral * best.right[1] + 0.02,
       surfaceMaterialId: surfaceId,
@@ -1085,6 +1116,8 @@ export class TrackSpatialIndex {
       null;
     let pitLaneDistanceAlongM: number | undefined;
     let pitLaneLateralOffsetM: number | undefined;
+    let pitLaneProgressFraction: number | undefined;
+    let mappedTrackDistanceM: number | undefined;
     let surfacePoint: TrackSamplePoint | undefined;
 
     const canonicalPitLane = this.queryCanonicalPitLane(x, z, worldY);
@@ -1097,6 +1130,8 @@ export class TrackSpatialIndex {
       inPitLane = true;
       pitLaneDistanceAlongM = canonicalPitLane.distanceAlongM;
       pitLaneLateralOffsetM = canonicalPitLane.lateralOffsetM;
+      pitLaneProgressFraction = canonicalPitLane.progressFraction;
+      mappedTrackDistanceM = canonicalPitLane.mappedTrackDistanceM;
       surfacePoint = canonicalPitLane.surfacePoint;
     }
 
@@ -1104,7 +1139,7 @@ export class TrackSpatialIndex {
       sampleIndex,
       segmentIndex: bestSegment,
       point,
-      distanceAlongTrackM: point.s,
+      distanceAlongTrackM: mappedTrackDistanceM ?? point.s,
       lateralOffsetM,
       groundY,
       surface,
@@ -1115,6 +1150,7 @@ export class TrackSpatialIndex {
       kerbBumpHeightM,
       pitLaneDistanceAlongM,
       pitLaneLateralOffsetM,
+      pitLaneProgressFraction,
       surfacePoint,
     };
   }

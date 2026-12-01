@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { createAsphaltTexture } from '@/engine/graphics/presets';
 import { AssistSettings, GraphicsSettings, TrackSpec, WeatherCondition } from '@/engine/types';
 import { TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M } from '@/engine/physics/trackSpatial';
+import { getPitLaneRouteCentreline } from '@/engine/physics/pitLaneGeometry';
 
 interface ProceduralTrackProps {
   track: TrackSpec;
@@ -293,7 +294,9 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
   // frame, bank, widths and 20 mm surface lift as TrackSpatialIndex pit queries.
   const pitLaneGeometry = useMemo(() => {
     const pitLane = track.canonicalLayout?.pitLane;
-    if (!pitLane || pitLane.centreline.length < 2) return null;
+    if (!pitLane) return null;
+    const routePoints = getPitLaneRouteCentreline(pitLane);
+    if (routePoints.length < 2) return null;
 
     const positions: number[] = [];
     const normals: number[] = [];
@@ -301,9 +304,9 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
     const indices: number[] = [];
     let vertex = 0;
 
-    for (let i = 0; i < pitLane.centreline.length - 1; i++) {
-      const a = pitLane.centreline[i];
-      const b = pitLane.centreline[i + 1];
+    for (let i = 0; i < routePoints.length - 1; i++) {
+      const a = routePoints[i];
+      const b = routePoints[i + 1];
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dz = b.z - a.z;
