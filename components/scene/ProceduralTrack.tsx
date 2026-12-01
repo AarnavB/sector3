@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import * as THREE from 'three';
 import { createAsphaltTexture } from '@/engine/graphics/presets';
 import { AssistSettings, GraphicsSettings, TrackSpec, WeatherCondition } from '@/engine/types';
+import { TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M } from '@/engine/physics/trackSpatial';
 
 interface ProceduralTrackProps {
   track: TrackSpec;
@@ -118,7 +119,7 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       edgeVertCount += 4;
 
       // 3. Runoff aprons left & right (solid shoulder out to barrier)
-      const outerW = hw + 14.5;
+      const outerW = hw + TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M;
       const cL = getRunoffColor(p.runoffLeft);
       const cR = getRunoffColor(p.runoffRight);
 
