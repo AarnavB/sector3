@@ -58,10 +58,10 @@ function runAerodynamicsTests(): void {
   const doubleSpeed = evaluateAerodynamics(aeroInput({
     relativeAirVelocityBodyMps: { x: 0, y: 0, z: 160 },
   }));
-  const doubleDensity = evaluateAerodynamics(aeroInput({ airDensityKgM3: 2.45 }));
+  const halfDensity = evaluateAerodynamics(aeroInput({ airDensityKgM3: 0.6125 }));
   near(doubleSpeed.totalDownforceN / base.totalDownforceN, 4, 1e-10, 'Downforce speed-squared scaling');
   near(doubleSpeed.dragN / base.dragN, 4, 1e-10, 'Drag speed-squared scaling');
-  near(doubleDensity.totalDownforceN / base.totalDownforceN, 2, 1e-10, 'Downforce density scaling');
+  near(base.totalDownforceN / halfDensity.totalDownforceN, 2, 1e-10, 'Downforce density scaling');
   near(base.dynamicPressurePa, 0.5 * 1.225 * 80 * 80, 1e-9, 'Dynamic pressure SI calculation');
   assert(base.dragForceBodyN[2] < 0, 'Drag must oppose positive forward relative airflow');
   assert(base.downforceFrontN > 0 && base.downforceRearN > 0, 'Both axles must receive aerodynamic load');
