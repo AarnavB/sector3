@@ -199,14 +199,14 @@ function runTrackSpatialTests(): void {
       id: 'test-pit-lane',
       centreline: [
         {
-          id: 'test-pit-0', x: 500, y: 0, z: 500,
+          id: 'test-pit-0', x: -20, y: 0, z: 40,
           leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0.08,
           roadSurfaceId: 'asphalt-default',
           runoffLeftSurfaceId: 'grass-default',
           runoffRightSurfaceId: 'grass-default',
         },
         {
-          id: 'test-pit-1', x: 520, y: 0, z: 500,
+          id: 'test-pit-1', x: -10, y: 0, z: 40,
           leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0.08,
           roadSurfaceId: 'asphalt-default',
           runoffLeftSurfaceId: 'grass-default',
@@ -250,7 +250,7 @@ function runTrackSpatialTests(): void {
         mainTrackLateralOffsetM: 8,
         centreline: [
           {
-            id: 'test-exit-0', x: -30, y: 0, z: 40,
+            id: 'test-exit-0', x: -10, y: 0, z: 40,
             leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0,
             roadSurfaceId: 'asphalt-default',
             runoffLeftSurfaceId: 'grass-default', runoffRightSurfaceId: 'grass-default',
@@ -296,7 +296,7 @@ function runTrackSpatialTests(): void {
   const entryQuery = pitIndex.query(-14, 0.75, undefined, 0.75);
   assert(entryQuery.inPitLane && !entryQuery.offTrack,
     'entry connector is a driveable canonical pit surface');
-  const pitQuery = pitIndex.query(-25, 0, undefined, 0);
+  const pitQuery = pitIndex.query(-15, 40, undefined, 0);
   assert(pitQuery.inPitLane && !pitQuery.offTrack,
     'canonical pit-lane geometry classifies its road independently of main-track lateral offsets');
   assert((pitQuery.pitLaneDistanceAlongM ?? -1) > 15,
@@ -306,7 +306,7 @@ function runTrackSpatialTests(): void {
   assert(pitQuery.distanceAlongTrackM > pitIndex.totalLengthM * 0.125 &&
     pitQuery.distanceAlongTrackM < pitIndex.totalLengthM * 0.375,
     'pit-lane route maps its physical progress between its main-track entry and exit anchors');
-  const exitQuery = pitIndex.query(17.5, 3, undefined, 3);
+  const exitQuery = pitIndex.query(17.5, 86.5, undefined, 3);
   assert(exitQuery.inPitLane,
     'exit connector is indexed as part of the driveable pit route');
   assert(exitQuery.distanceAlongTrackM > pitQuery.distanceAlongTrackM,
