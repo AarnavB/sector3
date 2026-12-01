@@ -10,9 +10,13 @@ export interface CornerSuspensionInput {
 }
 
 export interface CornerSuspensionOutput {
+  /** Signed force exerted by the suspension on the sprung chassis along surface-up. */
+  suspensionForceN: number;
+  /** Legacy non-negative view for existing consumers. */
   normalForceN: number;
   rideHeightMm: number;
   bottomedOut: boolean;
+  droopStopActive: boolean;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -64,23 +68,37 @@ export function evaluateCornerSuspension(
   // Dynamic ride height
   const rideHeightMm = input.staticRideHeightMm - input.compressionM * 1000;
   let bumpstopForceN = 0;
+  let droopStopForceN = 0;
   let bottomedOut = false;
+  const droopStopActive = input.compressionM < -0.06;
 
-  // Progressive packer / bumpstop engages below 4mm and plank hits asphalt at <= 0mm
+  // Progressive compression stop engages below 4mm ride height; displacement
+  // itself is not clamped, so the mechanical response remains force-based.
   if (rideHeightMm < 4) {
-    const penM = (4 - rideHeightMm) / 1000;
-    bumpstopForceN = penM * 950000 + Math.max(0, vel) * 18000;
-    if (rideHeightMm <= 0.5) {
-      bottomedOut = true;
-    }
+    const penetrationM = (4 - rideHeightMm) / 1000;
+    bumpstopForceN = penetrationM * 950000 + Math.max(0, vel) * 18000;
+    if (rideHeightMm <= 0.5) bottomedOut = true;
   }
 
-  const totalNormalN = clamp(springForceN + damperForceN + arbForceN + bumpstopForceN, 0, 28000);
+  // At 60mm extension the droop stop pulls the chassis down toward the wheel.
+  if (droopStopActive) {
+    const extensionM = -0.06 - input.compressionM;
+    droopStopForceN = -(extensionM * 650000 + Math.max(0, -vel) * 14000);
+  }
+
+  // These signed force bounds are numerical/structural safeguards, not measured F1 limits.
+  const suspensionForceN = clamp(
+    springForceN + damperForceN + arbForceN + bumpstopForceN + droopStopForceN,
+    -45000,
+    55000
+  );
 
   return {
-    normalForceN: totalNormalN,
+    suspensionForceN,
+    normalForceN: Math.max(0, suspensionForceN),
     rideHeightMm: Math.max(0, rideHeightMm),
     bottomedOut,
+    droopStopActive,
   };
 }
 

@@ -1,5 +1,5 @@
 import { ForceAccumulator, clearForceAccumulator } from './forceAccumulator';
-import { Quaternion, normalizeQuaternion, multiplyQuaternions } from './quaternion';
+import { Quaternion, normalizeQuaternion, multiplyQuaternions, rotateVector } from './quaternion';
 import { Vector3, add, cross, scale } from './vector3';
 
 export interface RigidBodyState {
@@ -16,6 +16,8 @@ export interface RigidBodyState {
   /** Body-frame angular acceleration, radians/second squared. */
   angularAccelerationBody: Vector3;
   massKg: number;
+  /** Optional principal-axis translational effective mass [X,Y,Z], kg. */
+  linearMassBodyKg?: Vector3;
   /** Diagonal body inertia [Ixx, Iyy, Izz], kg m^2. */
   inertiaBodyKgM2: Vector3;
 }
@@ -34,6 +36,7 @@ export function createRigidBodyState(
     angularVelocityBody: { x: 0, y: 0, z: 0 },
     angularAccelerationBody: { x: 0, y: 0, z: 0 },
     massKg,
+    linearMassBodyKg: { x: massKg, y: massKg, z: massKg },
     inertiaBodyKgM2: { ...inertiaBodyKgM2 },
   };
 }
@@ -141,16 +144,19 @@ export function integrateRigidBody(
   validateMassProperties(body.massKg, body.inertiaBodyKgM2);
 
   const q0 = normalizeQuaternion(body.orientationBodyToWorld);
-  const forceWorld = {
-    x: 0, y: 0, z: 0,
+  // The body-frame translational mass permits a sprung-mass vertical DOF while
+  // preserving total vehicle mass in planar axes. Wheel vertical masses are
+  // advanced independently by the four-corner contact model.
+  const linearMass = body.linearMassBodyKg ?? { x: body.massKg, y: body.massKg, z: body.massKg };
+  if (![linearMass.x, linearMass.y, linearMass.z].every((v) => Number.isFinite(v) && v > 0)) {
+    throw new RangeError('Rigid-body translational mass components must be finite and positive');
+  }
+  const accelerationBody = {
+    x: accumulator.forceBodyN.x / linearMass.x,
+    y: accumulator.forceBodyN.y / linearMass.y,
+    z: accumulator.forceBodyN.z / linearMass.z,
   };
-  // A body-frame force is converted using the attitude at the start of the step.
-  const rotatedForce = rotateBodyForce(q0, accumulator.forceBodyN);
-  forceWorld.x = rotatedForce.x;
-  forceWorld.y = rotatedForce.y;
-  forceWorld.z = rotatedForce.z;
-
-  body.accelerationWorld = scale(forceWorld, 1 / body.massKg);
+  body.accelerationWorld = rotateVector(q0, accelerationBody);
   body.positionWorld = add(
     body.positionWorld,
     add(scale(body.velocityWorld, dt), scale(body.accelerationWorld, 0.5 * dt * dt))
@@ -189,14 +195,3 @@ export function integrateRigidBody(
   clearForceAccumulator(accumulator);
 }
 
-function rotateBodyForce(q: Quaternion, forceBody: Vector3): Vector3 {
-  // Kept local to avoid making the integrator depend on renderer/vector libraries.
-  const qv = { x: q.x, y: q.y, z: q.z };
-  const t = scale(cross(qv, forceBody), 2);
-  const c = cross(qv, t);
-  return {
-    x: forceBody.x + q.w * t.x + c.x,
-    y: forceBody.y + q.w * t.y + c.y,
-    z: forceBody.z + q.w * t.z + c.z,
-  };
-}

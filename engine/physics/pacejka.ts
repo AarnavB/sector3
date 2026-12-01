@@ -139,6 +139,44 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+export interface TireRelaxationState {
+  longitudinalSlip: number;
+  lateralSlipAngleRad: number;
+  initialized: boolean;
+}
+
+export function createTireRelaxationState(): TireRelaxationState {
+  return { longitudinalSlip: 0, lateralSlipAngleRad: 0, initialized: false };
+}
+
+/** First-order relaxation length. The time constant is L/V; a 2m/s floor keeps low-speed behavior finite. */
+export function stepTireRelaxation(
+  state: TireRelaxationState,
+  rawSlipRatio: number,
+  rawSlipAngleRad: number,
+  speedMps: number,
+  dt: number,
+  longitudinalLengthM = 0.28,
+  lateralLengthM = 0.42
+): { slipRatio: number; slipAngleRad: number } {
+  if (!Number.isFinite(dt) || dt <= 0) throw new RangeError('Tyre relaxation dt must be finite and positive');
+  if (![rawSlipRatio, rawSlipAngleRad, speedMps, longitudinalLengthM, lateralLengthM].every(Number.isFinite) || longitudinalLengthM <= 0 || lateralLengthM <= 0) {
+    throw new RangeError('Tyre relaxation inputs must be finite and lengths positive');
+  }
+  if (!state.initialized) {
+    state.longitudinalSlip = rawSlipRatio;
+    state.lateralSlipAngleRad = rawSlipAngleRad;
+    state.initialized = true;
+  } else {
+    const effectiveSpeed = Math.max(2, Math.abs(speedMps));
+    const longBlend = 1 - Math.exp((-effectiveSpeed * dt) / longitudinalLengthM);
+    const latBlend = 1 - Math.exp((-effectiveSpeed * dt) / lateralLengthM);
+    state.longitudinalSlip += (rawSlipRatio - state.longitudinalSlip) * longBlend;
+    state.lateralSlipAngleRad += (rawSlipAngleRad - state.lateralSlipAngleRad) * latBlend;
+  }
+  return { slipRatio: state.longitudinalSlip, slipAngleRad: state.lateralSlipAngleRad };
+}
+
 /**
  * Evaluates Pacejka Magic Formula tire forces with load sensitivity,
  * thermal window, pressure curve, camber thrust, wear, and combined slip ellipse.
@@ -221,37 +259,22 @@ export function evaluatePacejkaTire(input: TireEvalInput): TireEvalOutput {
   const Bx_lat = B_lat * alphaEff;
   const fy0 = -D * Math.sin(c.shapeC_lat * Math.atan(Bx_lat - c.curvatureE * (Bx_lat - Math.atan(Bx_lat))));
 
-  // Combined slip weighting via friction ellipse
-  const peakKappa = 0.11;
-  const peakAlpha = 0.14;
-  const normX = kappa / peakKappa;
-  const normY = alphaNorm / peakAlpha;
-  const combinedMag = Math.hypot(normX, normY);
-
-  let fx = fx0;
-  let fy = fy0;
-  if (combinedMag > 1e-4) {
-    const scaleX = Math.abs(normX) / combinedMag;
-    const scaleY = Math.abs(normY) / combinedMag;
-    // Blend pure Pacejka with ellipse projection at high combined slip
-    const blend = clamp((combinedMag - 0.7) / 0.8, 0, 1);
-    const totalForce = Math.hypot(fx0, fy0);
-    const maxAllowed = D * 1.02;
-    if (totalForce > maxAllowed || blend > 0) {
-      const fxEll = Math.sign(fx0) * Math.min(Math.abs(fx0), maxAllowed * scaleX);
-      const fyEll = Math.sign(fy0) * Math.min(Math.abs(fy0), maxAllowed * scaleY);
-      fx = fx0 * (1 - blend) + fxEll * blend;
-      fy = fy0 * (1 - blend) + fyEll * blend;
-    }
-  }
+  // Radial combined-slip friction circle: the resultant cannot exceed mu_peak * Fz.
+  // This stable approximation does not model measured anisotropic interaction coefficients.
+  const pureResultant = Math.hypot(fx0, fy0);
+  const combinedScale = pureResultant > D && pureResultant > 0 ? D / pureResultant : 1;
+  const fx = fx0 * combinedScale;
+  const fy = fy0 * combinedScale;
 
   // Self-aligning torque Mz (pneumatic trail * lateral force, drops past peak slip angle)
   const pneumaticTrail = 0.036 * Math.exp(-Math.abs(alphaDeg) / 9.5);
   const mz = -fy * pneumaticTrail;
 
-  // Slip power for thermal heating
-  const slipSpeed = Math.hypot(kappa * Math.max(2, Math.abs(input.speedMps)), Math.sin(input.slipAngleRad) * Math.abs(input.speedMps));
-  const frictionPowerW = Math.hypot(fx, fy) * slipSpeed * 0.22;
+  // Quasi-steady dissipated work: each force component times its contact-patch slip velocity.
+  const referenceSpeed = Math.abs(input.speedMps);
+  const longitudinalSlipSpeed = Math.abs(kappa) * referenceSpeed;
+  const lateralSlipSpeed = Math.abs(Math.tan(clamp(input.slipAngleRad, -1.2, 1.2))) * referenceSpeed;
+  const frictionPowerW = Math.abs(fx) * longitudinalSlipSpeed + Math.abs(fy) * lateralSlipSpeed;
 
   const rollingDragN =
     fz *
@@ -320,8 +343,9 @@ export function stepTireThermalsAndWear(
     145
   );
 
-  // Ideal gas law approximation for hot tire pressure
-  const newPressure = coldPressurePsi * ((newCore + 273.15) / (25 + 273.15));
+  // Ideal-gas update in absolute pressure, converted back to gauge psi.
+  const atmosphericPsi = 14.6959;
+  const newPressure = (coldPressurePsi + atmosphericPsi) * ((newCore + 273.15) / (25 + 273.15)) - atmosphericPsi;
 
   // Wear progression
   const thermalWearPenalty = newSurface > c.optimalTempC + 25 ? 1.65 : 1.0;

@@ -336,7 +336,11 @@ export interface TireTelemetry {
   contact?: boolean; // false when suspension is at full droop and the tyre is airborne
   rideHeightMm: number;
   suspensionCompressionM: number;
+  suspensionVelocityMps: number;
+  contactPositionWorld: [number, number, number];
+  contactNormalWorld: [number, number, number];
   wheelAngularVelRadS: number;
+  wheelAngularAccelerationRadS2: number;
   lockup: number; // 0..1
   spin: number; // 0..1
 }
