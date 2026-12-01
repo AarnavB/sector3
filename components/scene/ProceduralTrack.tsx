@@ -287,6 +287,93 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
     };
   }, [isSkidpad, samples, track.theme, track.canonicalLayout, kerbProfilesById, assists.racingLine]);
 
+  // Render the independently authored pit-lane ribbon using the same segment
+  // frame, bank, widths and 20 mm surface lift as TrackSpatialIndex pit queries.
+  const pitLaneGeometry = useMemo(() => {
+    const pitLane = track.canonicalLayout?.pitLane;
+    if (!pitLane || pitLane.centreline.length < 2) return null;
+
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    let vertex = 0;
+
+    for (let i = 0; i < pitLane.centreline.length - 1; i++) {
+      const a = pitLane.centreline[i];
+      const b = pitLane.centreline[i + 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dz = b.z - a.z;
+      const length = Math.hypot(dx, dy, dz);
+      if (length < 1e-5) continue;
+
+      const tx = dx / length;
+      const ty = dy / length;
+      const tz = dz / length;
+      const rightRaw = { x: -tz, y: 0, z: tx };
+      const rightLength = Math.hypot(rightRaw.x, rightRaw.y, rightRaw.z);
+      const right = rightLength > 1e-8
+        ? { x: rightRaw.x / rightLength, y: 0, z: rightRaw.z / rightLength }
+        : { x: 1, y: 0, z: 0 };
+      const upRaw = {
+        x: right.y * tz - right.z * ty,
+        y: right.z * tx - right.x * tz,
+        z: right.x * ty - right.y * tx,
+      };
+      const upLength = Math.hypot(upRaw.x, upRaw.y, upRaw.z) || 1;
+      const up = {
+        x: upRaw.x / upLength,
+        y: upRaw.y / upLength,
+        z: upRaw.z / upLength,
+      };
+
+      const pushSection = (point: typeof a, bank: number, v: number) => {
+        const cb = Math.cos(bank);
+        const sb = Math.sin(bank);
+        const lateral = {
+          x: right.x * cb + up.x * sb,
+          y: right.y * cb + up.y * sb,
+          z: right.z * cb + up.z * sb,
+        };
+        const surfaceNormal = {
+          x: up.x * cb - right.x * sb,
+          y: up.y * cb - right.y * sb,
+          z: up.z * cb - right.z * sb,
+        };
+        positions.push(
+          point.x - lateral.x * point.leftWidthM,
+          point.y - lateral.y * point.leftWidthM + 0.02,
+          point.z - lateral.z * point.leftWidthM,
+          point.x + lateral.x * point.rightWidthM,
+          point.y + lateral.y * point.rightWidthM + 0.02,
+          point.z + lateral.z * point.rightWidthM
+        );
+        normals.push(
+          surfaceNormal.x, surfaceNormal.y, surfaceNormal.z,
+          surfaceNormal.x, surfaceNormal.y, surfaceNormal.z
+        );
+        uvs.push(0, v, 1, v);
+      };
+
+      const base = vertex;
+      pushSection(a, a.bankingRad, i);
+      pushSection(b, b.bankingRad, i + 1);
+      indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+      vertex += 4;
+    }
+
+    if (indices.length === 0) return null;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    geometry.computeBoundingSphere();
+    return geometry;
+  }, [track.canonicalLayout?.pitLane]);
+
+
   // Richer Scenery: Grandstands, Floodlights, Trees (trunk + canopy), City Towers, Mountains
   const scenery = useMemo(() => {
     if (isSkidpad || samples.length < 10) {
@@ -442,6 +529,17 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
               side={THREE.DoubleSide}
             />
           </mesh>
+          {pitLaneGeometry && (
+            <mesh geometry={pitLaneGeometry} receiveShadow>
+              <meshStandardMaterial
+                color={weather === 'wet' ? '#202832' : '#343a44'}
+                roughness={weather === 'wet' ? 0.2 : 0.78}
+                metalness={weather === 'wet' ? 0.24 : 0.05}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          )}
+
 
           {/* White track-limit lines */}
           <mesh geometry={geometries.edges}>
