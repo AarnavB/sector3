@@ -53,6 +53,8 @@ function runAerodynamicsTests(): void {
 
   // Dynamic pressure scales with rho*V²; coefficients and ride heights are held fixed.
   const base = evaluateAerodynamics(aeroInput());
+  near(base.sideForceN, 0, 1e-12, 'Symmetric zero-yaw setup sideforce');
+  near(base.yawMomentNm, 0, 1e-8, 'Symmetric zero-yaw setup yaw moment');
   const doubleSpeed = evaluateAerodynamics(aeroInput({
     relativeAirVelocityBodyMps: { x: 0, y: 0, z: 160 },
   }));
@@ -89,6 +91,15 @@ function runAerodynamicsTests(): void {
   assert(moreRearWing.rearWingDownforceN > base.rearWingDownforceN,
     'Rear-wing setup must change rear-wing load');
   assert(moreRearWing.dragN > base.dragN, 'Increasing rear-wing angle must increase drag');
+  const stallBefore = evaluateAerodynamics(aeroInput({
+    setup: { ...setup, frontWingAngle: 41.9 },
+  }));
+  const stallAfter = evaluateAerodynamics(aeroInput({
+    setup: { ...setup, frontWingAngle: 42.1 },
+  }));
+  assert(Math.abs(stallAfter.frontWingDownforceN - stallBefore.frontWingDownforceN) /
+    Math.max(1, stallBefore.frontWingDownforceN) < 0.02,
+    'Wing post-stall regularisation must remain continuous across its transition');
 
   // Moving the front-wing centre of pressure must move the corresponding pitch moment.
   const cpNear = evaluateAerodynamics(aeroInput({
@@ -149,6 +160,12 @@ function runAerodynamicsTests(): void {
   assert(drsOpen.rearWingDownforceN < drsNormal.rearWingDownforceN,
     'DRS must reduce rear-wing load on eligible cars');
   assert(drsOpen.dragN < drsNormal.dragN, 'DRS must reduce drag on eligible cars');
+  const drsHalf = evaluateAerodynamics(aeroInput({
+    drsActive: true,
+    drsDeployment: 0.5,
+  }, car.aero));
+  assert(drsHalf.dragN < drsNormal.dragN && drsHalf.dragN > drsOpen.dragN,
+    'Intermediate DRS deployment must produce an intermediate drag force');
   const noDrsSpec = { ...CAR_SPECS['1993_v12'].aero, activeAeroMode: 'none' as const };
   const noDrsInput = aeroInput({ drsActive: true, drsDeployment: 1 }, noDrsSpec);
   const noDrs = evaluateAerodynamics(noDrsInput);
