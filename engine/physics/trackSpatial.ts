@@ -201,8 +201,10 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
 
 export interface TrackQueryResult {
   sampleIndex: number;
+  segmentIndex: number;
   point: TrackSamplePoint;
-  lateralOffsetM: number; // positive = right of centerline, negative = left
+  distanceAlongTrackM: number;
+  lateralOffsetM: number; // positive = right of centreline, negative = left
   groundY: number;
   surface: SurfaceType;
   offTrack: boolean;
@@ -210,11 +212,89 @@ export interface TrackQueryResult {
   kerbBumpHeightM: number;
 }
 
+function normalise3(x: number, y: number, z: number): [number, number, number] {
+  const length = Math.hypot(x, y, z);
+  if (length < 1e-9 || !Number.isFinite(length)) return [0, 1, 0];
+  return [x / length, y / length, z / length];
+}
+
+function interpolateTrackPoint(
+  a: TrackSamplePoint,
+  b: TrackSamplePoint,
+  t: number,
+  s: number,
+  totalLengthM: number
+): TrackSamplePoint {
+  const txRaw = lerp(a.tx, b.tx, t);
+  const tyRaw = lerp(a.ty, b.ty, t);
+  const tzRaw = lerp(a.tz, b.tz, t);
+  const [tx, ty, tz] = normalise3(txRaw, tyRaw, tzRaw);
+
+  // Interpolate the transported right vector, then re-orthogonalise it to the tangent.
+  let nx = lerp(a.nx, b.nx, t);
+  let ny = lerp(a.ny, b.ny, t);
+  let nz = lerp(a.nz, b.nz, t);
+  const tangentProjection = nx * tx + ny * ty + nz * tz;
+  nx -= tangentProjection * tx;
+  ny -= tangentProjection * ty;
+  nz -= tangentProjection * tz;
+  [nx, ny, nz] = normalise3(nx, ny, nz);
+
+  // With right × forward = up, rebuild the third axis to keep an orthonormal frame.
+  const [ux, uy, uz] = normalise3(
+    ny * tz - nz * ty,
+    nz * tx - nx * tz,
+    nx * ty - ny * tx
+  );
+
+  const wrappedS = totalLengthM > 0 ? ((s % totalLengthM) + totalLengthM) % totalLengthM : 0;
+  return {
+    s: wrappedS,
+    frac: totalLengthM > 0 ? wrappedS / totalLengthM : 0,
+    x: lerp(a.x, b.x, t),
+    y: lerp(a.y, b.y, t),
+    z: lerp(a.z, b.z, t),
+    tx,
+    ty,
+    tz,
+    nx,
+    ny,
+    nz,
+    ux,
+    uy,
+    uz,
+    width: lerp(a.width, b.width, t),
+    bankingRad: lerp(a.bankingRad, b.bankingRad, t),
+    curvature: lerp(a.curvature, b.curvature, t),
+    kerbLeft: t < 0.5 ? a.kerbLeft : b.kerbLeft,
+    kerbRight: t < 0.5 ? a.kerbRight : b.kerbRight,
+    runoffLeft: t < 0.5 ? a.runoffLeft : b.runoffLeft,
+    runoffRight: t < 0.5 ? a.runoffRight : b.runoffRight,
+    targetSpeedMps: lerp(a.targetSpeedMps, b.targetSpeedMps, t),
+  };
+}
+
+/**
+ * Static centreline segment index. The source samples are shared with rendering;
+ * this index only accelerates and refines physics-side closest-segment queries.
+ *
+ * Cell membership is conservative (each segment is inserted into every grid cell
+ * intersecting its X/Z AABB), so a closest segment cannot be skipped by the ring search.
+ */
 export class TrackSpatialIndex {
   public readonly spec: TrackSpec;
   public readonly samples: TrackSamplePoint[];
   public readonly totalLengthM: number;
+
   private readonly isSkidpad: boolean;
+  private readonly cellSizeM = 64;
+  private readonly segmentCells = new Map<string, number[]>();
+  private readonly visitedSegments: Uint32Array;
+  private queryStamp = 0;
+  private minCellX = 0;
+  private maxCellX = 0;
+  private minCellZ = 0;
+  private maxCellZ = 0;
 
   constructor(spec: TrackSpec) {
     this.spec = spec;
@@ -223,25 +303,117 @@ export class TrackSpatialIndex {
       spec.sampledPoints && spec.sampledPoints.length > 0
         ? spec.sampledPoints
         : buildSampledTrack(spec);
-    if (this.samples.length > 0) {
+
+    if (this.samples.length > 1) {
       const last = this.samples[this.samples.length - 1];
       const first = this.samples[0];
       this.totalLengthM =
         last.s + Math.hypot(first.x - last.x, first.y - last.y, first.z - last.z);
     } else {
-      this.totalLengthM = spec.lengthMeters || 5000;
+      this.totalLengthM = 0;
+    }
+
+    this.visitedSegments = new Uint32Array(this.samples.length);
+    this.buildSegmentGrid();
+  }
+
+  private cellKey(cellX: number, cellZ: number): string {
+    return String(cellX) + ':' + String(cellZ);
+  }
+
+  private buildSegmentGrid(): void {
+    const n = this.samples.length;
+    if (n < 2) return;
+
+    this.minCellX = Infinity;
+    this.maxCellX = -Infinity;
+    this.minCellZ = Infinity;
+    this.maxCellZ = -Infinity;
+
+    for (let i = 0; i < n; i++) {
+      const a = this.samples[i];
+      const b = this.samples[(i + 1) % n];
+      const minX = Math.min(a.x, b.x);
+      const maxX = Math.max(a.x, b.x);
+      const minZ = Math.min(a.z, b.z);
+      const maxZ = Math.max(a.z, b.z);
+      const cellMinX = Math.floor(minX / this.cellSizeM);
+      const cellMaxX = Math.floor(maxX / this.cellSizeM);
+      const cellMinZ = Math.floor(minZ / this.cellSizeM);
+      const cellMaxZ = Math.floor(maxZ / this.cellSizeM);
+
+      this.minCellX = Math.min(this.minCellX, cellMinX);
+      this.maxCellX = Math.max(this.maxCellX, cellMaxX);
+      this.minCellZ = Math.min(this.minCellZ, cellMinZ);
+      this.maxCellZ = Math.max(this.maxCellZ, cellMaxZ);
+
+      for (let cellX = cellMinX; cellX <= cellMaxX; cellX++) {
+        for (let cellZ = cellMinZ; cellZ <= cellMaxZ; cellZ++) {
+          const key = this.cellKey(cellX, cellZ);
+          const bucket = this.segmentCells.get(key);
+          if (bucket) bucket.push(i);
+          else this.segmentCells.set(key, [i]);
+        }
+      }
     }
   }
 
+  private beginQuery(): number {
+    this.queryStamp = (this.queryStamp + 1) >>> 0;
+    if (this.queryStamp === 0) {
+      this.visitedSegments.fill(0);
+      this.queryStamp = 1;
+    }
+    return this.queryStamp;
+  }
+
   /**
-   * Projects world (x, z) onto the track spline. Uses hintIndex for O(1) lookup,
-   * falling back to global search if far away.
+   * Interpolates the track frame and metadata at a longitudinal coordinate.
+   * Distances wrap around the closed circuit; the returned s is in [0,totalLengthM).
+   */
+  public positionAtS(distanceAlongTrackM: number): TrackSamplePoint {
+    const n = this.samples.length;
+    if (n === 0 || this.totalLengthM <= 0) {
+      throw new Error('Cannot sample a track with no valid centreline geometry');
+    }
+    const s = ((distanceAlongTrackM % this.totalLengthM) + this.totalLengthM) % this.totalLengthM;
+
+    let low = 0;
+    let high = n - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (this.samples[mid].s <= s) low = mid;
+      else high = mid - 1;
+    }
+
+    const index = low;
+    const nextIndex = (index + 1) % n;
+    const a = this.samples[index];
+    const b = this.samples[nextIndex];
+    const endS = nextIndex === 0 ? this.totalLengthM : b.s;
+    const segmentLength = Math.max(1e-9, endS - a.s);
+    const t = Math.max(0, Math.min(1, (s - a.s) / segmentLength));
+    return interpolateTrackPoint(a, b, t, s, this.totalLengthM);
+  }
+
+  /**
+   * Projects a world X/Z point onto the nearest centreline segment. The grid
+   * provides broad-phase candidates; the final projection is continuous rather
+   * than snapping to the nearest sampled vertex.
    */
   public query(x: number, z: number, hintIndex?: number): TrackQueryResult {
+    const n = this.samples.length;
+    if (n < 2 || !Number.isFinite(x) || !Number.isFinite(z)) {
+      throw new RangeError('Track query requires finite X/Z coordinates and a valid centreline');
+    }
+
     if (this.isSkidpad) {
+      const point = this.samples[0];
       return {
         sampleIndex: 0,
-        point: this.samples[0],
+        segmentIndex: 0,
+        point,
+        distanceAlongTrackM: 0,
         lateralOffsetM: Math.hypot(x, z),
         groundY: 0,
         surface: 'asphalt',
@@ -251,55 +423,122 @@ export class TrackSpatialIndex {
       };
     }
 
-    const n = this.samples.length;
-    let bestIdx = 0;
-    let bestDistSq = Infinity;
+    const stamp = this.beginQuery();
+    let bestSegment = 0;
+    let bestT = 0;
+    let bestDistanceSq = Infinity;
+    let bestX = 0;
+    let bestZ = 0;
 
-    if (hintIndex !== undefined && hintIndex >= 0 && hintIndex < n) {
-      const window = 35;
-      for (let d = -window; d <= window; d++) {
-        const idx = (hintIndex + d + n) % n;
-        const p = this.samples[idx];
-        const dx = x - p.x;
-        const dz = z - p.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < bestDistSq) {
-          bestDistSq = d2;
-          bestIdx = idx;
+    const evaluateSegment = (segmentIndex: number): void => {
+      if (this.visitedSegments[segmentIndex] === stamp) return;
+      this.visitedSegments[segmentIndex] = stamp;
+
+      const a = this.samples[segmentIndex];
+      const b = this.samples[(segmentIndex + 1) % n];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const denominator = dx * dx + dz * dz;
+      const t = denominator > 1e-10
+        ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / denominator))
+        : 0;
+      const px = a.x + dx * t;
+      const pz = a.z + dz * t;
+      const ex = x - px;
+      const ez = z - pz;
+      const distanceSq = ex * ex + ez * ez;
+      if (distanceSq < bestDistanceSq) {
+        bestDistanceSq = distanceSq;
+        bestSegment = segmentIndex;
+        bestT = t;
+        bestX = px;
+        bestZ = pz;
+      }
+    };
+
+    // The last successful segment is a useful hint, but never the sole search path.
+    if (hintIndex !== undefined && Number.isInteger(hintIndex)) {
+      for (let offset = -4; offset <= 4; offset++) {
+        const segmentIndex = ((hintIndex + offset) % n + n) % n;
+        evaluateSegment(segmentIndex);
+      }
+    }
+
+    const cellX = Math.floor(x / this.cellSizeM);
+    const cellZ = Math.floor(z / this.cellSizeM);
+    const outsideGrid =
+      cellX < this.minCellX - 1 ||
+      cellX > this.maxCellX + 1 ||
+      cellZ < this.minCellZ - 1 ||
+      cellZ > this.maxCellZ + 1;
+
+    if (outsideGrid) {
+      // Far-off-track positions are rare; avoid walking thousands of empty grid cells.
+      for (let i = 0; i < n; i++) evaluateSegment(i);
+    } else {
+      const maxRing = Math.max(
+        Math.abs(cellX - this.minCellX),
+        Math.abs(cellX - this.maxCellX),
+        Math.abs(cellZ - this.minCellZ),
+        Math.abs(cellZ - this.maxCellZ)
+      );
+
+      for (let ring = 0; ring <= maxRing; ring++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          for (let dz = -ring; dz <= ring; dz++) {
+            if (ring > 0 && Math.abs(dx) !== ring && Math.abs(dz) !== ring) continue;
+            const bucket = this.segmentCells.get(this.cellKey(cellX + dx, cellZ + dz));
+            if (bucket) {
+              for (let k = 0; k < bucket.length; k++) evaluateSegment(bucket[k]);
+            }
+          }
+        }
+
+        if (bestDistanceSq < Infinity) {
+          const left = (cellX - ring) * this.cellSizeM;
+          const right = (cellX + ring + 1) * this.cellSizeM;
+          const back = (cellZ - ring) * this.cellSizeM;
+          const front = (cellZ + ring + 1) * this.cellSizeM;
+          const lowerBound = Math.max(
+            0,
+            Math.min(x - left, right - x, z - back, front - z)
+          );
+          if (bestDistanceSq <= lowerBound * lowerBound) break;
         }
       }
     }
 
-    // Fallback global scan if hint didn't find a point within 45m
-    if (bestDistSq > 45 * 45) {
-      for (let i = 0; i < n; i++) {
-        const p = this.samples[i];
-        const dx = x - p.x;
-        const dz = z - p.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < bestDistSq) {
-          bestDistSq = d2;
-          bestIdx = i;
-        }
-      }
+    if (bestDistanceSq === Infinity) {
+      for (let i = 0; i < n; i++) evaluateSegment(i);
     }
 
-    const p = this.samples[bestIdx];
-    const dx = x - p.x;
-    const dz = z - p.z;
-    const lateralOffsetM = dx * p.nx + dz * p.nz;
-    const halfW = p.width * 0.5;
-    const absLat = Math.abs(lateralOffsetM);
+    const a = this.samples[bestSegment];
+    const bIndex = (bestSegment + 1) % n;
+    const b = this.samples[bIndex];
+    const endS = bIndex === 0 ? this.totalLengthM : b.s;
+    const s = a.s + (endS - a.s) * bestT;
+    const point = interpolateTrackPoint(a, b, bestT, s, this.totalLengthM);
+    const sampleIndex = bestT < 0.5 ? bestSegment : bIndex;
 
-    // Pit lane check along right side near start/finish
-    const frac = p.frac;
-    const inPitWindow =
-      this.spec.pitLaneEntryFrac > this.spec.pitLaneExitFrac
-        ? frac >= this.spec.pitLaneEntryFrac || frac <= this.spec.pitLaneExitFrac
-        : frac >= this.spec.pitLaneEntryFrac && frac <= this.spec.pitLaneExitFrac;
+    const offsetX = x - bestX;
+    const offsetZ = z - bestZ;
+    const lateralXZLengthSq = point.nx * point.nx + point.nz * point.nz;
+    const lateralOffsetM = lateralXZLengthSq > 1e-8
+      ? (offsetX * point.nx + offsetZ * point.nz) / lateralXZLengthSq
+      : 0;
 
+    const halfWidth = point.width * 0.5;
+    const absoluteLateral = Math.abs(lateralOffsetM);
+    const fraction = point.frac;
+    const entry = this.spec.pitLaneEntryFrac;
+    const exit = this.spec.pitLaneExitFrac;
+    const inPitWindow = entry > exit
+      ? fraction >= entry || fraction <= exit
+      : fraction >= entry && fraction <= exit;
     const inPitLane =
-      inPitWindow && lateralOffsetM > halfW + 1.2 && lateralOffsetM < halfW + 7.5;
+      inPitWindow &&
+      lateralOffsetM > halfWidth + 1.2 &&
+      lateralOffsetM < halfWidth + 7.5;
 
     let surface: SurfaceType = 'asphalt';
     let offTrack = false;
@@ -307,31 +546,33 @@ export class TrackSpatialIndex {
 
     if (inPitLane) {
       surface = 'pit';
-    } else if (absLat <= halfW) {
+    } else if (absoluteLateral <= halfWidth) {
       surface = 'asphalt';
-    } else if (absLat <= halfW + 1.35) {
-      const hasKerb = lateralOffsetM < 0 ? p.kerbLeft : p.kerbRight;
+    } else if (absoluteLateral <= halfWidth + 1.35) {
+      const hasKerb = lateralOffsetM < 0 ? point.kerbLeft : point.kerbRight;
       if (hasKerb) {
         surface = 'kerb';
-        // Sawtooth kerb height oscillation along track arc length
-        const wave = Math.sin(p.s * 7.5);
-        kerbBumpHeightM = wave > 0 ? 0.024 * wave : 0;
-      } else {
-        surface = 'asphalt';
+        // Transitional flat kerb height; replace with authored cross-section profiles.
+        kerbBumpHeightM = 0.025;
       }
     } else {
       offTrack = true;
-      const runoff = lateralOffsetM < 0 ? p.runoffLeft : p.runoffRight;
+      const runoff = lateralOffsetM < 0 ? point.runoffLeft : point.runoffRight;
       surface = runoff === 'tarmac' ? 'asphalt' : runoff;
     }
 
-    // Ground height follows track surface slope & banking, flattening beyond runoff
-    const clampedLat = Math.max(-halfW - 10, Math.min(halfW + 10, lateralOffsetM));
-    const groundY = p.y + clampedLat * Math.sin(p.bankingRad) + kerbBumpHeightM;
+    // The same interpolated lateral frame is used by the renderer's road ribbon.
+    const clampedLateral = Math.max(
+      -halfWidth - 10,
+      Math.min(halfWidth + 10, lateralOffsetM)
+    );
+    const groundY = point.y + clampedLateral * point.ny + kerbBumpHeightM;
 
     return {
-      sampleIndex: bestIdx,
-      point: p,
+      sampleIndex,
+      segmentIndex: bestSegment,
+      point,
+      distanceAlongTrackM: point.s,
       lateralOffsetM,
       groundY,
       surface,
@@ -339,5 +580,9 @@ export class TrackSpatialIndex {
       inPitLane,
       kerbBumpHeightM,
     };
+  }
+
+  public closestCentreline(x: number, z: number, hintIndex?: number): TrackQueryResult {
+    return this.query(x, z, hintIndex);
   }
 }
