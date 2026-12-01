@@ -55,6 +55,8 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
     y: number;
     z: number;
     width: number;
+    leftWidthM: number;
+    rightWidthM: number;
     bankingDeg: number;
     kerbLeft: boolean;
     kerbRight: boolean;
@@ -85,6 +87,12 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
         y,
         z,
         width: lerp(n1.width, n2.width, t),
+        leftWidthM: spec.canonicalLayout
+          ? lerp(spec.canonicalLayout.centreline[i].leftWidthM, spec.canonicalLayout.centreline[(i + 1) % n].leftWidthM, t)
+          : lerp(n1.width * 0.5, n2.width * 0.5, t),
+        rightWidthM: spec.canonicalLayout
+          ? lerp(spec.canonicalLayout.centreline[i].rightWidthM, spec.canonicalLayout.centreline[(i + 1) % n].rightWidthM, t)
+          : lerp(n1.width * 0.5, n2.width * 0.5, t),
         bankingDeg: lerp(n1.bankingDeg, n2.bankingDeg, t),
         kerbLeft: t < 0.5 ? n1.kerbLeft : n2.kerbLeft,
         kerbRight: t < 0.5 ? n1.kerbRight : n2.kerbRight,
@@ -134,6 +142,8 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
       uy: 1,
       uz: 0,
       width: lerp(pA.width, pB.width, alpha),
+      leftWidthM: lerp(pA.leftWidthM, pB.leftWidthM, alpha),
+      rightWidthM: lerp(pA.rightWidthM, pB.rightWidthM, alpha),
       bankingRad: (lerp(pA.bankingDeg, pB.bankingDeg, alpha) * Math.PI) / 180,
       curvature: 0,
       kerbLeft: alpha < 0.5 ? pA.kerbLeft : pB.kerbLeft,
@@ -442,6 +452,8 @@ function interpolateTrackPoint(
     uy,
     uz,
     width: lerp(a.width, b.width, t),
+    leftWidthM: lerp(a.leftWidthM ?? a.width * 0.5, b.leftWidthM ?? b.width * 0.5, t),
+    rightWidthM: lerp(a.rightWidthM ?? a.width * 0.5, b.rightWidthM ?? b.width * 0.5, t),
     bankingRad: lerp(a.bankingRad, b.bankingRad, t),
     curvature: lerp(a.curvature, b.curvature, t),
     kerbLeft: t < 0.5 ? a.kerbLeft : b.kerbLeft,
