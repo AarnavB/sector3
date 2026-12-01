@@ -1,4 +1,5 @@
 import { createRigidBodyState, resolveStaticContact } from '../rigidBody';
+import { quaternionFromAxisAngle } from '../quaternion';
 import { resolveTracksideBarrierProxyContact } from '../trackCollision';
 import type { TrackQueryResult } from '../trackSpatial';
 
@@ -75,6 +76,29 @@ function runTrackCollisionTests(): void {
   const clearQuery = { ...query, lateralOffsetM: 15 };
   assert(resolveTracksideBarrierProxyContact(clearBody, clearQuery) === null,
     'no contact is generated before the barrier proxy envelope is reached');
+
+  const angledBody = createRigidBodyState(
+    1000,
+    { x: 1200, y: 1800, z: 2200 },
+    { x: -16, y: 0, z: 0 }
+  );
+  angledBody.orientationBodyToWorld = quaternionFromAxisAngle(
+    { x: 0, y: 1, z: 0 },
+    Math.PI / 4
+  );
+  angledBody.velocityWorld = { x: -4, y: 0, z: 0 };
+  const angledQuery = { ...query, lateralOffsetM: 16 };
+  assert(resolveTracksideBarrierProxyContact(angledBody, angledQuery) !== null,
+    'yawed nose/tail support is included when approaching a side barrier');
+
+  const airborneBody = createRigidBodyState(
+    1000,
+    { x: 1200, y: 1800, z: 2200 },
+    { x: -20, y: 2, z: 0 }
+  );
+  airborneBody.velocityWorld = { x: -8, y: 0, z: 0 };
+  assert(resolveTracksideBarrierProxyContact(airborneBody, query) === null,
+    'proxy does not collide above the configured wall top');
 
   // A separating body may be corrected out of geometric overlap but must not
   // receive a new impulse that accelerates it back into the obstacle.
