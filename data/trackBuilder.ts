@@ -123,8 +123,9 @@ export function createCanonicalTrackLayout(
         distanceFraction: zone.detectionStartFrac,
         crossingDirection: 'forward',
       },
-      zoneStartFraction: zone.zoneStartFrac,
-      zoneEndFraction: zone.zoneEndFrac,
+      zoneStartFraction: ((zone.zoneStartFrac % 1) + 1) % 1,
+      zoneEndFraction: ((zone.zoneEndFrac % 1) + 1) % 1,
+      coversEntireLap: Math.abs(zone.zoneEndFrac - zone.zoneStartFrac) >= 1 - 1e-9,
       direction: 'forward',
     })),
     // No surveyed grid, pit-lane centreline or physical obstacle records are
