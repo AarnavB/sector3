@@ -572,7 +572,8 @@ export interface TrackSamplePoint {
   leftWidthM?: number;
   rightWidthM?: number;
   roadSurfaceId?: string;
-  kerbSurfaceId?: string;
+  kerbLeftSurfaceId?: string;
+  kerbRightSurfaceId?: string;
   runoffLeftSurfaceId?: string;
   runoffRightSurfaceId?: string;
   bankingRad: number;
