@@ -143,9 +143,19 @@ export const F1Hud: React.FC<F1HudProps> = ({
       );
       return { x1: a[0], y1: a[1], x2: b[0], y2: b[1] };
     };
-    const sectorMarkers = trackSpec.sectorSplits.map(lineAtFraction);
-    const startFinish = lineAtFraction(0);
-    const drsPaths = trackSpec.drsZones.map((zone) => {
+    const sectorFractions = trackSpec.canonicalLayout
+      ? trackSpec.canonicalLayout.sectors.map((sector) => sector.distanceFraction)
+      : trackSpec.sectorSplits;
+    const startFinishFraction = trackSpec.canonicalLayout?.startFinish.distanceFraction ?? 0;
+    const drsZoneFractions = trackSpec.canonicalLayout
+      ? trackSpec.canonicalLayout.drsZones.map((zone) => ({
+          zoneStartFrac: zone.zoneStartFraction,
+          zoneEndFrac: zone.zoneEndFraction,
+        }))
+      : trackSpec.drsZones;
+    const sectorMarkers = sectorFractions.map(lineAtFraction);
+    const startFinish = lineAtFraction(startFinishFraction);
+    const drsPaths = drsZoneFractions.map((zone) => {
       const start = Math.floor((((zone.zoneStartFrac % 1) + 1) % 1) * pts.length);
       const end = Math.floor((((zone.zoneEndFrac % 1) + 1) % 1) * pts.length);
       const points: Array<[number, number]> = [];
