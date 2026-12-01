@@ -91,11 +91,12 @@ function point(value: [number, number, number] | undefined, fallback: [number, n
 function smoothWingArea(angleDeg: number, areaPerDeg: number): number {
   const positiveAngle = Math.max(0, angleDeg);
   const rawArea = positiveAngle * Math.max(0, areaPerDeg);
-  // Smooth tanh saturation avoids a discontinuous coefficient collapse at stall.
-  // The default 36° shape parameter is a numerical/provisional curve, not a measured stall angle.
+  // Smooth tanh saturation and a smooth post-stall loss avoid force discontinuities.
+  // The 36° plateau and 42°/4° decline are provisional regularisation curves, not measured stall data.
   const x = positiveAngle / 36;
   const saturation = x > 1e-6 ? Math.tanh(x) / x : 1;
-  return Math.max(0, rawArea * saturation);
+  const postStall = 1 - 0.48 / (1 + Math.exp(-(positiveAngle - 42) / 4));
+  return Math.max(0, rawArea * saturation * postStall);
 }
 
 function smoothRideHeightResponse(
