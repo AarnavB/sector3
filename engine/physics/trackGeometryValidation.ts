@@ -7,6 +7,7 @@ import type {
 export interface TrackGeometryValidationResult {
   valid: boolean;
   errors: string[];
+  warnings: string[];
 }
 
 function finite(value: number): boolean {
@@ -117,6 +118,7 @@ export function validateCanonicalTrackLayout(
   layout: CanonicalTrackLayout
 ): TrackGeometryValidationResult {
   const errors: string[] = [];
+  const warnings: string[] = [];
   if (layout.schemaVersion !== 1) errors.push('unsupported canonical layout schema version');
   if (typeof layout.layoutId !== 'string' || !layout.layoutId.trim()) errors.push('layout id is required');
   if (!Number.isInteger(layout.revision) || layout.revision < 1) {
@@ -193,9 +195,18 @@ export function validateCanonicalTrackLayout(
       const yA = a.y + (b.y - a.y) * intersection.ta;
       const yB = c.y + (d.y - c.y) * intersection.tb;
       if (Math.abs(yA - yB) < 1.2) {
-        errors.push(
-          'centreline segments[' + i + '] and [' + j + ']: same-grade self-intersection'
-        );
+        const message =
+          'centreline control segments[' + i + '] and [' + j + ']: same-grade plan-view intersection';
+        // The existing catalogue is a manually reconstructed control polygon,
+        // not a surveyed final road spline. Keep such layouts loadable, but make
+        // the defect visible as a warning until the geometry is replaced by
+        // source-backed data. User-authored and reference-backed geometry must
+        // not silently accept the same topology defect.
+        if (layout.provenance.method === 'manual-reconstruction') {
+          warnings.push(message + ' (provisional source geometry)');
+        } else {
+          errors.push(message);
+        }
       }
     }
   }
@@ -279,7 +290,7 @@ export function validateCanonicalTrackLayout(
     );
   }
 
-  return { valid: errors.length === 0, errors };
+  return { valid: errors.length === 0, errors, warnings };
 }
 
 export function assertCanonicalTrackLayout(layout: CanonicalTrackLayout): void {
