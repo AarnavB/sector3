@@ -573,6 +573,8 @@ export interface TrackSamplePoint {
   /** Optional asymmetric cross-section widths; fall back to width / 2 for legacy tracks. */
   leftWidthM?: number;
   rightWidthM?: number;
+  /** Road cross-slope/camber in radians, applied with banking to the surface frame. */
+  camberRad?: number;
   roadSurfaceId?: string;
   kerbLeftProfileId?: string;
   kerbRightProfileId?: string;
