@@ -17,7 +17,7 @@ import { evaluateWakeInfluence } from './aeroWake';
 import { createTireRelaxationState, evaluatePacejkaTire, stepTireRelaxation, stepTireThermalsAndWear, TIRE_COMPOUNDS, TireRelaxationState } from './pacejka';
 import { stepPowertrain } from './powertrain';
 import { computeAckermannSteerAngles, evaluateCornerSuspension } from './suspension';
-import { TrackSpatialIndex } from './trackSpatial';
+import { TrackSpatialIndex, TrackQueryResult } from './trackSpatial';
 import { resolveTracksideBarrierProxyContact } from './trackCollision';
 import { Vector3, add, cross, dot, normalize, scale, subtract } from './vector3';
 import { inverseRotateVector, quaternionFromSurfaceBasis, quaternionToEulerYXZ, rotateVector } from './quaternion';
@@ -557,6 +557,12 @@ export class VehicleDynamicsEngine {
       totalUnsprungMassKg * (1 - frontFraction) * 0.5,
     ];
 
+    const cornerSurfaceMaterial: [
+      TrackQueryResult['surfaceMaterial'],
+      TrackQueryResult['surfaceMaterial'],
+      TrackQueryResult['surfaceMaterial'],
+      TrackQueryResult['surfaceMaterial']
+    ] = [null, null, null, null];
     const cornerSurface: [
       CarPhysicsSnapshot['tires'][0]['surface'],
       CarPhysicsSnapshot['tires'][0]['surface'],
@@ -596,6 +602,7 @@ export class VehicleDynamicsEngine {
           ? surfaceNormal
           : { x: 0, y: 1, z: 0 };
       cornerSurface[i] = query.surface;
+      cornerSurfaceMaterial[i] = query.surfaceMaterial;
 
       const bodyAnchorWorld = {
         x: this.x + offsetWorld.x,
@@ -851,6 +858,19 @@ export class VehicleDynamicsEngine {
         wearPct: this.tireWear[i],
         speedMps,
         isRear: !isFront,
+        surfaceFrictionCoefficient:
+          cornerSurfaceMaterial[i]?.calibrationStatus === 'reference-calibrated' &&
+          cornerSurfaceMaterial[i]?.physicalProperties?.dryFrictionCoefficient !== undefined
+            ? cornerSurfaceMaterial[i]!.physicalProperties!.dryFrictionCoefficient! *
+              (1 - (
+                this.weather === 'wet' ? 1 :
+                this.weather === 'damp' ? 0.5 : 0
+              ) * (1 - (cornerSurfaceMaterial[i]!.physicalProperties!.wetGripRatio ?? 1)))
+            : undefined,
+        surfaceRollingResistanceCoefficient:
+          cornerSurfaceMaterial[i]?.calibrationStatus === 'reference-calibrated'
+            ? cornerSurfaceMaterial[i]?.physicalProperties?.rollingResistanceCoefficient
+            : undefined,
       });
 
       if (isFront) {
