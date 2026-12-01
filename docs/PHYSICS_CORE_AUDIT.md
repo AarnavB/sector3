@@ -211,3 +211,46 @@ npx vercel inspect dpl_35FVwgj3M26r11GbVj2bDSkU5eko --logs
 ```
 
 The deployment details page and logs were not accessible through the available GitHub/web connection, so the failure cause is unknown and is not attributed to a specific source-code error. No GitHub Actions workflow runs were associated with the commit. The execution environment could not clone the repository because DNS resolution for `github.com` failed; consequently `npm ci`, `npm run typecheck`, `npm run test:physics`, `npm run test:graphics`, `npm run test:audio`, and `npm run build` were not executed locally.
+
+
+---
+
+## Stage 4 — Aerodynamics and ground-effect refinement
+
+**Implementation status:** aerodynamic component model and force-path integration authored; runtime verification remains pending.  
+**Implementation branch:** `rebuild/hyperrealistic-foundation`.
+
+### Changes
+
+- Replaced the fixed-density/scalar-speed aero evaluator with relative-airflow dynamic pressure, session atmosphere, vector drag and yaw sideforce.
+- Split front wing, rear wing, body, front floor and diffuser loads and applied each at a body-frame centre of pressure using the existing `ForceAccumulator` (`r × F`) path.
+- Added optional typed 2D front/rear ride-height coefficient maps with validation, bilinear interpolation and safe edge clamping. Existing cars currently use a smooth provisional analytic fallback because measured maps are not present.
+- Added separate front/rear ride-height response, a smooth wing saturation/post-stall approximation and era-gated active-aero blending.
+- Replaced the former proximity wake gates with a continuous longitudinal/lateral/heading-aligned envelope that separates front, rear and floor load losses and drag reduction.
+- Removed the independent CG-applied porpoising impulse. The retained legacy configuration property is ignored; any oscillation must emerge from the chassis/suspension/ride-height coupling.
+- Added worker-level atmospheric update support and nested authoritative aero telemetry to physics snapshots.
+- Added the live Aero Inspector to the existing Telemetry Viewer.
+- Added an aerodynamic-specific test suite and wired it into `npm run test:physics`.
+
+### Coupling and invariants
+
+Aerodynamic forces enter the sprung chassis through the same force accumulator and single quaternion rigid-body integrator used by tyres and suspension. There is no second direct aerodynamic tyre-normal-load multiplier. The next fixed-step suspension/contact evaluation responds to the resulting chassis motion and updates corner loads. The worker remains the simulation authority at 240 Hz.
+
+### Calibration and outstanding limitations
+
+No measured aerodynamic coefficient tables, wind-tunnel/CFD maps, or measured pressure-centre locations were found in the repository. Existing car-era values remain provisional. The detailed body/wheel/cooling drag split and vehicle-specific underfloor maps are optional schema features but are not populated with invented values. Sideforce, induced-drag defaults, wing stall shaping, fallback floor curves, default centres of pressure, active-aero time constant and wake-envelope lengths are provisional approximations.
+
+The wake is a compact track-relative approximation for current AI traffic, not CFD or a full multi-car flow solver. No validated hysteresis curve or unsteady aerodynamic state was available, so no hysteresis or separate porpoising oscillator has been added. Current session/track definitions do not carry measured wind/density histories; the optional TrackSpec atmosphere and worker update API must be supplied by the caller.
+
+### Verification status
+
+The following scripts are registered but **were not run** in this environment:
+
+- `npm run typecheck`
+- `npm run test:physics` (now includes `npm run test:aero`)
+- `npm run test:aero`
+- `npm run test:graphics`
+- `npm run test:audio`
+- `npm run build`
+
+A local shallow clone failed because DNS resolution for `github.com` failed. The browser simulation and Vercel deployment were not inspected, so no test/build/deployment pass is claimed. The aerodynamic suite is authored, not execution-verified.
