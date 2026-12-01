@@ -1,6 +1,6 @@
 import { ForceAccumulator, clearForceAccumulator } from './forceAccumulator';
 import { Quaternion, normalizeQuaternion, multiplyQuaternions, inverseRotateVector, rotateVector } from './quaternion';
-import { Vector3, add, cross, dot, magnitude, normalize, scale } from './vector3';
+import { Vector3, add, cross, dot, magnitude, normalize, scale, subtract } from './vector3';
 
 export interface RigidBodyState {
   /** World position, metres. */
