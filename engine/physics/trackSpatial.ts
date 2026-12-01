@@ -67,6 +67,7 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
     width: number;
     leftWidthM: number;
     rightWidthM: number;
+    camberDeg: number;
     roadSurfaceId?: string;
     kerbLeftProfileId?: string;
     kerbRightProfileId?: string;
@@ -122,6 +123,7 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
         runoffLeftSurfaceId: canonicalPoints ? canonicalPoints[i].runoffLeftSurfaceId : undefined,
         runoffRightSurfaceId: canonicalPoints ? canonicalPoints[i].runoffRightSurfaceId : undefined,
         bankingDeg: lerp(n1.bankingDeg, n2.bankingDeg, t),
+        camberDeg: lerp(n1.camberDeg ?? 0, n2.camberDeg ?? 0, t),
         kerbLeft: t < 0.5 ? n1.kerbLeft : n2.kerbLeft,
         kerbRight: t < 0.5 ? n1.kerbRight : n2.kerbRight,
         runoffLeft: t < 0.5 ? n1.runoffLeft : n2.runoffLeft,
@@ -180,6 +182,7 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
       runoffLeftSurfaceId: alpha < 0.5 ? pA.runoffLeftSurfaceId : pB.runoffLeftSurfaceId,
       runoffRightSurfaceId: alpha < 0.5 ? pA.runoffRightSurfaceId : pB.runoffRightSurfaceId,
       bankingRad: (lerp(pA.bankingDeg, pB.bankingDeg, alpha) * Math.PI) / 180,
+      camberRad: (lerp(pA.camberDeg, pB.camberDeg, alpha) * Math.PI) / 180,
       curvature: 0,
       kerbLeft: alpha < 0.5 ? pA.kerbLeft : pB.kerbLeft,
       kerbRight: alpha < 0.5 ? pA.kerbRight : pB.kerbRight,
@@ -345,7 +348,7 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
       const [ux0, uy0, uz0] = normalise3(up[0], up[1], up[2]);
 
       // Banking is applied after transport, around the local tangent axis.
-      const bank = samples[i].bankingRad;
+      const bank = samples[i].bankingRad + (samples[i].camberRad ?? 0);
       const cb = Math.cos(bank);
       const sb = Math.sin(bank);
       const curr = samples[i];
@@ -365,7 +368,7 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
       const tangent = tangents[i];
       const up = cross3(right, tangent);
       const [ux0, uy0, uz0] = normalise3(up[0], up[1], up[2]);
-      const bank = samples[i].bankingRad;
+      const bank = samples[i].bankingRad + (samples[i].camberRad ?? 0);
       const cb = Math.cos(bank);
       const sb = Math.sin(bank);
       const curr = samples[i];
@@ -503,6 +506,7 @@ function interpolateTrackPoint(
     runoffLeftSurfaceId: t < 0.5 ? a.runoffLeftSurfaceId : b.runoffLeftSurfaceId,
     runoffRightSurfaceId: t < 0.5 ? a.runoffRightSurfaceId : b.runoffRightSurfaceId,
     bankingRad: lerp(a.bankingRad, b.bankingRad, t),
+    camberRad: lerp(a.camberRad ?? 0, b.camberRad ?? 0, t),
     curvature: lerp(a.curvature, b.curvature, t),
     kerbLeft: t < 0.5 ? a.kerbLeft : b.kerbLeft,
     kerbRight: t < 0.5 ? a.kerbRight : b.kerbRight,
@@ -649,6 +653,7 @@ export class TrackSpatialIndex {
       up: [number, number, number];
       tangent: [number, number, number];
       bankingRad: number;
+      camberRad: number;
       lateral: number;
     } | null = null;
 
@@ -688,8 +693,10 @@ export class TrackSpatialIndex {
         right[0] * ty - right[1] * tx
       );
       const bankingRad = lerp(a.bankingRad, b.bankingRad, t);
-      const cb = Math.cos(bankingRad);
-      const sb = Math.sin(bankingRad);
+      const camberRad = lerp(a.camberRad, b.camberRad, t);
+      const surfaceTiltRad = bankingRad + camberRad;
+      const cb = Math.cos(surfaceTiltRad);
+      const sb = Math.sin(surfaceTiltRad);
       right = [
         right[0] * cb + up[0] * sb,
         right[1] * cb + up[1] * sb,
@@ -707,7 +714,7 @@ export class TrackSpatialIndex {
       bestDistanceSq = distanceSq;
       best = {
         segment, t, px, py, pz, right, up: bankedUp,
-        tangent: [tx, ty, tz], bankingRad, lateral
+        tangent: [tx, ty, tz], bankingRad, camberRad, lateral
       };
     }
 
@@ -744,6 +751,7 @@ export class TrackSpatialIndex {
       rightWidthM,
       roadSurfaceId: surfaceId,
       bankingRad: best.bankingRad,
+      camberRad: best.camberRad,
       curvature: 0,
       kerbLeft: false,
       kerbRight: false,
