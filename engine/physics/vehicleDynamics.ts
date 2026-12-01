@@ -1009,7 +1009,15 @@ export class VehicleDynamicsEngine {
     let progressQuery = this.track.query(this.x, this.z, this.trackSampleHint);
     this.trackSampleHint = progressQuery.sampleIndex;
     if (this.sessionMode !== 'skidpad') {
-      const barrierContact = resolveTracksideBarrierProxyContact(this.rigidBody, progressQuery);
+      const isStreetBarrier =
+        this.track.spec.theme === 'street_night' ||
+        this.track.spec.theme === 'street_day' ||
+        this.track.spec.theme === 'harbor_monaco';
+      const barrierContact = resolveTracksideBarrierProxyContact(
+        this.rigidBody,
+        progressQuery,
+        { barrierHeightM: isStreetBarrier ? 1.45 : 1.1 }
+      );
       if (barrierContact?.positionalCorrectionM) {
         progressQuery = this.track.query(this.x, this.z, this.trackSampleHint);
         this.trackSampleHint = progressQuery.sampleIndex;
