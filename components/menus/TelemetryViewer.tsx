@@ -51,7 +51,7 @@ export const TelemetryViewer: React.FC<TelemetryViewerProps> = ({ laps, snapshot
           <section className="mb-4 max-h-64 overflow-y-auto rounded-xl border border-cyan-500/30 bg-black/50 p-3 font-mono text-[11px]">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="font-bold tracking-wider text-f1-cyan">LIVE AERO INSPECTOR · PHYSICS WORKER SNAPSHOT</span>
-              <span className="text-slate-400">t={snapshot.simTime.toFixed(3)}s · ρ={snapshot.aero.dynamicPressurePa > 0 ? (snapshot.aero.dynamicPressurePa * 2 / Math.max(1e-6, snapshot.aero.relativeAirSpeedMps ** 2)).toFixed(3) : '—'} kg/m³</span>
+              <span className="text-slate-400">t={snapshot.simTime.toFixed(3)}s · ρ={snapshot.aero.airDensityKgM3.toFixed(3)} kg/m³</span>
             </div>
             <div className="grid grid-cols-2 gap-x-5 gap-y-1.5 md:grid-cols-4">
               <div>Relative air: <b className="text-white">{snapshot.aero.relativeAirSpeedMps.toFixed(1)} m/s</b></div>
@@ -78,7 +78,7 @@ export const TelemetryViewer: React.FC<TelemetryViewerProps> = ({ laps, snapshot
               CP body coordinates (x, y, z) m · FW [{snapshot.aero.centersOfPressure.frontWingBodyM.map((v) => v.toFixed(2)).join(', ')}] · RW [{snapshot.aero.centersOfPressure.rearWingBodyM.map((v) => v.toFixed(2)).join(', ')}] · Floor [{snapshot.aero.centersOfPressure.floorFrontBodyM.map((v) => v.toFixed(2)).join(', ')}] · Diffuser [{snapshot.aero.centersOfPressure.diffuserBodyM.map((v) => v.toFixed(2)).join(', ')}]
             </div>
             <div className="mt-1 text-slate-500">
-              Relative airflow body XYZ: [{snapshot.aero.relativeAirVelocityBodyMps.map((v) => v.toFixed(2)).join(', ')}] m/s · wake drag saving {snapshot.aero.wakeDragReductionN.toFixed(1)} N
+              Relative airflow body XYZ: [{snapshot.aero.relativeAirVelocityBodyMps.map((v) => v.toFixed(2)).join(', ')}] m/s · drag force XYZ: [{snapshot.aero.dragForceBodyN.map((v) => v.toFixed(1)).join(', ')}] N · wake drag saving {snapshot.aero.wakeDragReductionN.toFixed(1)} N
             </div>
           </section>
         )}
