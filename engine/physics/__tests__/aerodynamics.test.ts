@@ -50,6 +50,7 @@ function runAerodynamicsTests(): void {
   near(still.totalDownforceN, 0, 1e-12, 'Zero-flow downforce');
   near(still.dragN, 0, 1e-12, 'Zero-flow drag');
   near(still.sideForceN, 0, 1e-12, 'Zero-flow sideforce');
+  near(still.porpoisingForceN, 0, 0, 'No artificial porpoising impulse');
 
   // Dynamic pressure scales with rho*V²; coefficients and ride heights are held fixed.
   const base = evaluateAerodynamics(aeroInput());
