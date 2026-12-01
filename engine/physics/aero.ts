@@ -1,157 +1,446 @@
-import { AeroSpec, CarSetup } from '../types';
+import {
+  AeroEnvironment,
+  AeroSpec,
+  AeroTelemetry,
+  CarSetup,
+} from '../types';
+import { Vector3, cross, magnitude } from './vector3';
+import { interpolateAeroRideHeightMap } from './aeroMaps';
 
-export const AIR_DENSITY = 1.205; // kg/m^3 at sea level ~20C
+export const DEFAULT_AERO_ENVIRONMENT: AeroEnvironment = {
+  airDensityKgM3: 1.225,
+  windVelocityWorldMps: [0, 0, 0],
+};
+
+export interface AeroWakeInput {
+  intensity: number;
+  frontLoadLoss: number;
+  rearLoadLoss: number;
+  floorLoadLoss: number;
+  dragReduction: number;
+}
 
 export interface AeroEvalInput {
   spec: AeroSpec;
   setup: CarSetup;
-  speedMps: number;
+  /** Legacy fallback for direct callers; production passes relativeAirVelocityBodyMps. */
+  speedMps?: number;
+  relativeAirVelocityBodyMps?: Vector3;
+  airDensityKgM3?: number;
   frontRideHeightMm: number;
   rearRideHeightMm: number;
-  pitchRad: number; // positive = nose up
+  frontRideHeightLeftMm?: number;
+  frontRideHeightRightMm?: number;
+  rearRideHeightLeftMm?: number;
+  rearRideHeightRightMm?: number;
+  pitchRad: number;
   rollRad: number;
-  throttle: number; // 0..1 for blown diffuser
+  throttle: number;
   drsActive: boolean;
-  activeAeroXMode: boolean; // 2026 X-mode
-  slipstreamFactor: number; // 0..1 (1 = right behind lead car)
-  dirtyAirFactor: number; // 0..1
+  activeAeroXMode: boolean;
+  drsDeployment?: number;
+  activeAeroDeployment?: number;
+  /** Legacy scalar inputs remain accepted for older test harnesses/config consumers. */
+  slipstreamFactor?: number;
+  dirtyAirFactor?: number;
+  wake?: AeroWakeInput;
+  wheelbaseM?: number;
+  frontAxleZ?: number;
+  rearAxleZ?: number;
 }
 
-export interface AeroEvalOutput {
-  downforceFrontN: number;
-  downforceRearN: number;
-  totalDownforceN: number;
-  dragN: number;
-  aeroBalanceFrontPct: number;
+export interface AeroEvalOutput extends AeroTelemetry {
   floorBottoming: boolean;
+  /** Deprecated compatibility field. Kept at zero: porpoising must emerge from coupled dynamics. */
   porpoisingForceN: number;
+  dragForceBodyN: [number, number, number];
+  dragCenterBodyM: [number, number, number];
+  sideForceCenterBodyM: [number, number, number];
+  frontWingCenterBodyM: [number, number, number];
+  rearWingCenterBodyM: [number, number, number];
+  bodyFrontCenterBodyM: [number, number, number];
+  bodyRearCenterBodyM: [number, number, number];
+  floorFrontCenterBodyM: [number, number, number];
+  diffuserCenterBodyM: [number, number, number];
 }
 
-function clamp(v: number, lo: number, hi: number): number {
-  return v < lo ? lo : v > hi ? hi : v;
+const DEG = Math.PI / 180;
+const RAD = 180 / Math.PI;
+const EPSILON = 1e-9;
+
+function clamp(value: number, min: number, max: number): number {
+  return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : min;
+}
+
+function finite(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isFinite(value) ? value : fallback;
+}
+
+function vec(value?: Vector3): Vector3 {
+  if (!value || ![value.x, value.y, value.z].every(Number.isFinite)) {
+    return { x: 0, y: 0, z: 0 };
+  }
+  return value;
+}
+
+function point(value: [number, number, number] | undefined, fallback: [number, number, number]): [number, number, number] {
+  if (!value || !value.every(Number.isFinite)) return fallback;
+  return [value[0], value[1], value[2]];
+}
+
+function smoothWingArea(angleDeg: number, areaPerDeg: number): number {
+  const positiveAngle = Math.max(0, angleDeg);
+  const rawArea = positiveAngle * Math.max(0, areaPerDeg);
+  // Smooth tanh saturation avoids a discontinuous coefficient collapse at stall.
+  // The default 36° shape parameter is a numerical/provisional curve, not a measured stall angle.
+  const x = positiveAngle / 36;
+  const saturation = x > 1e-6 ? Math.tanh(x) / x : 1;
+  return Math.max(0, rawArea * saturation);
+}
+
+function smoothRideHeightResponse(
+  rideHeightMm: number,
+  optimalMm: number,
+  stallMm: number,
+  sensitivityPerMm: number,
+  enabled: boolean
+): number {
+  const rh = Math.max(0, rideHeightMm);
+  const highRideLoss = Math.exp(-Math.max(0, rh - Math.max(1, optimalMm)) * Math.max(0, sensitivityPerMm));
+  const transitionWidth = Math.max(1.5, Math.abs(optimalMm - stallMm) * 0.24);
+  const lowRideRecovery = 1 / (1 + Math.exp(-(rh - stallMm) / transitionWidth));
+  const floorSeal = enabled ? 0.12 + 0.88 * lowRideRecovery : 0.58 + 0.42 * lowRideRecovery;
+  return clamp(highRideLoss * floorSeal, 0, 1.15);
+}
+
+function momentAt(pointM: Vector3, forceN: Vector3): Vector3 {
+  return cross(pointM, forceN);
+}
+
+export function createEmptyAeroTelemetry(): AeroTelemetry {
+  const cp: AeroTelemetry['centersOfPressure'] = {
+    frontWingBodyM: [0, 0.2, 1],
+    rearWingBodyM: [0, 0.35, -1],
+    floorFrontBodyM: [0, -0.05, 0.5],
+    diffuserBodyM: [0, -0.05, -0.5],
+    dragBodyM: [0, 0.1, 0],
+    sideForceBodyM: [0, 0.45, 0],
+  };
+  return {
+    dynamicPressurePa: 0,
+    relativeAirSpeedMps: 0,
+    relativeAirVelocityBodyMps: [0, 0, 0],
+    downforceFrontN: 0,
+    downforceRearN: 0,
+    totalDownforceN: 0,
+    frontWingDownforceN: 0,
+    rearWingDownforceN: 0,
+    bodyFrontDownforceN: 0,
+    bodyRearDownforceN: 0,
+    floorFrontDownforceN: 0,
+    floorRearDownforceN: 0,
+    dragN: 0,
+    dragAreaCdA: 0,
+    bodyDragN: 0,
+    exposedWheelDragN: 0,
+    coolingDragN: 0,
+    wingDragN: 0,
+    inducedDragN: 0,
+    sideForceN: 0,
+    aeroBalanceFrontPct: 50,
+    frontRideHeightMm: 0,
+    rearRideHeightMm: 0,
+    floorPerformanceFront: 0,
+    floorPerformanceRear: 0,
+    drsDeployment: 0,
+    activeAeroDeployment: 0,
+    dirtyAirIntensity: 0,
+    dirtyAirFrontLoss: 0,
+    dirtyAirRearLoss: 0,
+    wakeDragReductionN: 0,
+    pitchMomentNm: 0,
+    rollMomentNm: 0,
+    yawMomentNm: 0,
+    centersOfPressure: cp,
+  };
 }
 
 /**
- * Evaluates multi-element F1 aerodynamics:
- * - Front & Rear wing Cl/Cd
- * - Ground-effect Venturi floor with stall & porpoising
- * - Blown diffuser (2010-2013 V8 era)
- * - DRS & 2026 Active Aero (Z-mode / X-mode)
- * - Slipstream drag reduction & dirty-air front downforce loss
+ * Deterministic quasi-steady aerodynamic approximation. Coefficient areas are
+ * effective C×A values in m²; all force magnitudes are q×area. Existing era
+ * values remain provisional until replaced with traceable vehicle data.
  */
 export function evaluateAerodynamics(input: AeroEvalInput): AeroEvalOutput {
-  const { spec, setup, speedMps } = input;
-  const v2 = speedMps * Math.abs(speedMps);
-  const q = 0.5 * AIR_DENSITY * v2;
+  const { spec, setup } = input;
+  const relativeAir = vec(input.relativeAirVelocityBodyMps ?? {
+    x: 0,
+    y: 0,
+    z: finite(input.speedMps, 0),
+  });
+  const relativeAirSpeed = magnitude(relativeAir);
+  const density = clamp(finite(input.airDensityKgM3, DEFAULT_AERO_ENVIRONMENT.airDensityKgM3), 0.3, 2.0);
+  const q = 0.5 * density * relativeAirSpeed * relativeAirSpeed;
 
-  if (q < 0.5) {
-    return {
-      downforceFrontN: 0,
-      downforceRearN: 0,
-      totalDownforceN: 0,
-      dragN: 0,
-      aeroBalanceFrontPct: spec.aeroBalanceBaseFrontPct,
-      floorBottoming: false,
-      porpoisingForceN: 0,
-    };
+  const frontAxleZ = finite(input.frontAxleZ, finite(input.wheelbaseM, 3.4) * 0.54);
+  const rearAxleZ = finite(input.rearAxleZ, finite(input.wheelbaseM, 3.4) - frontAxleZ);
+  const centers = spec.centersOfPressure;
+  const cpFrontWing = point(centers?.frontWingBodyM, [0, 0.22, frontAxleZ + 0.22]);
+  const cpRearWing = point(centers?.rearWingBodyM, [0, 0.34, -rearAxleZ - 0.18]);
+  const cpFloorFront = point(centers?.floorFrontBodyM, [0, -0.06, frontAxleZ * 0.42]);
+  const cpDiffuser = point(centers?.diffuserBodyM, [0, -0.05, -rearAxleZ * 0.45]);
+  const cpDrag = point(centers?.dragBodyM, [0, 0.12, 0]);
+  const cpSide = point(centers?.sideForceBodyM, [0, 0.45, 0]);
+
+  const drsDeployment = clamp(
+    finite(input.drsDeployment, input.drsActive ? 1 : 0),
+    0,
+    1
+  ) * (spec.activeAeroMode === 'drs' ? 1 : 0);
+  const activeDeployment = clamp(
+    finite(input.activeAeroDeployment, input.activeAeroXMode ? 1 : 0),
+    0,
+    1
+  ) * (spec.activeAeroMode === 'xz_active' ? 1 : 0);
+
+  const yawAngleRad = Math.atan2(relativeAir.x, Math.max(EPSILON, Math.hypot(relativeAir.y, relativeAir.z)));
+  const alphaAngleDeg = Math.atan2(relativeAir.y, Math.max(EPSILON, Math.abs(relativeAir.z))) * RAD;
+  const yawCos = Math.max(0, Math.cos(yawAngleRad));
+  const wingYawScale = Math.pow(yawCos, 1.5);
+
+  const frontWingAngle = clamp(setup.frontWingAngle, 0, 60) + alphaAngleDeg;
+  const rearWingAngle = clamp(setup.rearWingAngle, 0, 60) + alphaAngleDeg;
+  let frontWingArea = smoothWingArea(frontWingAngle, spec.frontWingClPerDeg) * wingYawScale;
+  let rearWingArea = smoothWingArea(rearWingAngle, spec.rearWingClPerDeg) * wingYawScale;
+
+  let frontWingCdA = Math.max(0, setup.frontWingAngle) * Math.max(0, spec.wingCdPerDeg);
+  let rearWingCdA = Math.max(0, setup.rearWingAngle) * Math.max(0, spec.wingCdPerDeg);
+
+  if (drsDeployment > 0) {
+    rearWingArea *= 1 - clamp(spec.drsRearDownforceReduction, 0, 0.85) * drsDeployment;
+    rearWingCdA *= 1 - clamp(spec.drsDragReduction, 0, 0.85) * drsDeployment;
+  }
+  if (activeDeployment > 0) {
+    const loadMultiplier = 1 - clamp(spec.xModeDownforceReduction, 0, 0.85) * activeDeployment;
+    const dragMultiplier = 1 - clamp(spec.xModeDragReduction, 0, 0.85) * activeDeployment;
+    frontWingArea *= loadMultiplier;
+    rearWingArea *= loadMultiplier;
+    frontWingCdA *= dragMultiplier;
+    rearWingCdA *= dragMultiplier;
   }
 
-  // Wing contributions
-  let frontWingClA = setup.frontWingAngle * spec.frontWingClPerDeg;
-  let rearWingClA = setup.rearWingAngle * spec.rearWingClPerDeg;
-  let wingCdA = (setup.frontWingAngle + setup.rearWingAngle) * spec.wingCdPerDeg;
+  const frontLeftRh = finite(input.frontRideHeightLeftMm, input.frontRideHeightMm);
+  const frontRightRh = finite(input.frontRideHeightRightMm, input.frontRideHeightMm);
+  const rearLeftRh = finite(input.rearRideHeightLeftMm, input.rearRideHeightMm);
+  const rearRightRh = finite(input.rearRideHeightRightMm, input.rearRideHeightMm);
+  const map = spec.groundEffect.rideHeightMap;
+  const useMap = !!map;
+  const leftMap = useMap ? interpolateAeroRideHeightMap(map!, frontLeftRh, rearLeftRh) : null;
+  const rightMap = useMap ? interpolateAeroRideHeightMap(map!, frontRightRh, rearRightRh) : null;
 
-  // Active Aero adjustments
-  if (spec.activeAeroMode === 'drs' && input.drsActive) {
-    rearWingClA *= 1 - spec.drsRearDownforceReduction;
-    wingCdA *= 1 - spec.drsDragReduction;
-  } else if (spec.activeAeroMode === 'xz_active' && input.activeAeroXMode) {
-    frontWingClA *= 1 - spec.xModeDownforceReduction;
-    rearWingClA *= 1 - spec.xModeDownforceReduction;
-    wingCdA *= 1 - spec.xModeDragReduction;
-  }
-
-  // Ground-effect Venturi floor
-  const avgRideHeightMm = 0.5 * (input.frontRideHeightMm + input.rearRideHeightMm);
-  let floorClA = 0;
-  let floorBottoming = false;
-  let porpoisingForceN = 0;
-
-  if (spec.groundEffect.enabled) {
-    const ge = spec.groundEffect;
-    const rhDelta = avgRideHeightMm - ge.optimalRideHeightMm;
-    if (avgRideHeightMm <= ge.stallRideHeightMm) {
-      // Floor stalls violently when touching asphalt -> sudden loss of downforce (porpoising)
-      const stallFrac = clamp(
-        (ge.stallRideHeightMm - avgRideHeightMm) / Math.max(4, ge.stallRideHeightMm),
-        0,
-        1
-      );
-      floorClA = ge.peakClA * (1 - 0.62 * stallFrac);
-      floorBottoming = avgRideHeightMm <= 3;
-      porpoisingForceN = q * ge.peakClA * 0.52 * ge.porpoisingTendency * stallFrac;
-    } else if (rhDelta >= 0) {
-      // Exponential drop-off as car rises above optimal Venturi seal
-      floorClA = ge.peakClA * Math.exp(-rhDelta * ge.sensitivitySlope);
-    } else {
-      // Between stall and optimal height
-      const t = (avgRideHeightMm - ge.stallRideHeightMm) / Math.max(1, ge.optimalRideHeightMm - ge.stallRideHeightMm);
-      floorClA = ge.peakClA * (0.85 + 0.15 * t);
-    }
+  let floorLeftFrontArea: number;
+  let floorRightFrontArea: number;
+  let floorLeftRearArea: number;
+  let floorRightRearArea: number;
+  if (leftMap && rightMap) {
+    floorLeftFrontArea = leftMap.frontDownforceAreaM2;
+    floorRightFrontArea = rightMap.frontDownforceAreaM2;
+    floorLeftRearArea = leftMap.rearDownforceAreaM2;
+    floorRightRearArea = rightMap.rearDownforceAreaM2;
   } else {
-    // Flat floor cars still get modest ground proximity boost
-    floorClA = 0.65 * Math.exp(-Math.max(0, avgRideHeightMm - 25) * 0.015);
-    floorBottoming = avgRideHeightMm <= 2;
+    const ge = spec.groundEffect;
+    const floorBaseArea = Math.max(0, finite(ge.peakClA, 0));
+    const baseFrontShare = clamp(spec.aeroBalanceBaseFrontPct / 100, 0.3, 0.62);
+    const baseRearShare = 1 - baseFrontShare;
+    const sensitivity = Math.max(0, finite(ge.sensitivitySlope, 0.01)) * (ge.enabled ? 1 : 0.45);
+    floorLeftFrontArea = floorBaseArea * baseFrontShare *
+      smoothRideHeightResponse(frontLeftRh, ge.optimalRideHeightMm, ge.stallRideHeightMm, sensitivity, ge.enabled);
+    floorRightFrontArea = floorBaseArea * baseFrontShare *
+      smoothRideHeightResponse(frontRightRh, ge.optimalRideHeightMm, ge.stallRideHeightMm, sensitivity, ge.enabled);
+    floorLeftRearArea = floorBaseArea * baseRearShare *
+      smoothRideHeightResponse(rearLeftRh, ge.optimalRideHeightMm, ge.stallRideHeightMm, sensitivity, ge.enabled);
+    floorRightRearArea = floorBaseArea * baseRearShare *
+      smoothRideHeightResponse(rearRightRh, ge.optimalRideHeightMm, ge.stallRideHeightMm, sensitivity, ge.enabled);
   }
 
-  // Blown diffuser effect (exhaust gases seal rear floor on-throttle)
-  const blownBoost = spec.blownDiffuserFactor * (0.35 + 0.65 * input.throttle);
-  const blownClA = floorClA * blownBoost * 0.42;
+  const yawFloorScale = 0.82 + 0.18 * wingYawScale;
+  const floorLoadScale = yawFloorScale;
+  let floorFrontArea = 0.5 * (floorLeftFrontArea + floorRightFrontArea) * floorLoadScale;
+  let floorRearArea = 0.5 * (floorLeftRearArea + floorRightRearArea) * floorLoadScale;
 
-  // Pitch rake shift: higher rear ride height vs front shifts aero balance forward
-  const rakeMm = input.rearRideHeightMm - input.frontRideHeightMm;
-  const rakeBalanceShiftPct = clamp((rakeMm - 15) * 0.12, -5.5, 5.5);
+  // Exhaust-blown diffuser is restricted to the rear floor and only the configured eras.
+  const blownDiffuserScale = 1 + clamp(spec.blownDiffuserFactor, 0, 1) *
+    (0.08 + 0.22 * clamp(input.throttle, 0, 1));
+  floorRearArea *= blownDiffuserScale;
 
-  // Dirty air wake hits front wing & Venturi floor hardest
-  const dirtyAirLoss = clamp(input.dirtyAirFactor * spec.dirtyAirSensitivity, 0, 0.32);
-  const frontDirtyMult = 1 - dirtyAirLoss * 1.15;
-  const rearDirtyMult = 1 - dirtyAirLoss * 0.65;
-
-  // Slipstream reduces drag up to 26%
-  const slipstreamDragMult = 1 - clamp(input.slipstreamFactor * 0.26, 0, 0.28);
-
-  const baseClA = spec.baseLiftCoeffClA;
-  const totalFloorAndBodyClA = baseClA + floorClA + blownClA;
-
-  // Split floor/body between front & rear based on base balance + rake
-  const frontFrac = clamp((spec.aeroBalanceBaseFrontPct + rakeBalanceShiftPct) / 100, 0.30, 0.62);
-  const rearFrac = 1 - frontFrac;
-
-  const downforceFrontN = Math.max(
+  const legacyWake = clamp(finite(input.dirtyAirFactor, 0) * clamp(spec.dirtyAirSensitivity, 0, 1), 0, 0.65);
+  const wake = input.wake;
+  const dirtyAirFrontLoss = clamp(
+    finite(wake?.frontLoadLoss, legacyWake * 0.30) * clamp(spec.dirtyAirSensitivity, 0, 1),
     0,
-    q * (frontWingClA + totalFloorAndBodyClA * frontFrac) * frontDirtyMult
+    0.55
   );
-  const downforceRearN = Math.max(
+  const dirtyAirRearLoss = clamp(
+    finite(wake?.rearLoadLoss, legacyWake * 0.18) * clamp(spec.dirtyAirSensitivity, 0, 1),
     0,
-    q * (rearWingClA + totalFloorAndBodyClA * rearFrac) * rearDirtyMult
+    0.45
   );
+  const dirtyAirFloorLoss = clamp(
+    finite(wake?.floorLoadLoss, legacyWake * 0.12) * clamp(spec.dirtyAirSensitivity, 0, 1),
+    0,
+    0.35
+  );
+  const wakeDragReduction = clamp(
+    finite(wake?.dragReduction, finite(input.slipstreamFactor, 0) * 0.17),
+    0,
+    0.28
+  );
+
+  const baseLiftArea = Math.max(0, Math.abs(finite(spec.baseLiftCoeffClA, 0))) * wingYawScale;
+  const baseFrontShare = clamp(spec.aeroBalanceBaseFrontPct / 100, 0.3, 0.62);
+  const baseBodyFrontArea = baseLiftArea * baseFrontShare;
+  const baseBodyRearArea = baseLiftArea * (1 - baseFrontShare);
+
+  const frontWingLoad = q * frontWingArea * (1 - dirtyAirFrontLoss);
+  const rearWingLoad = q * rearWingArea * (1 - dirtyAirRearLoss);
+  const bodyFrontLoad = q * baseBodyFrontArea * (1 - dirtyAirFrontLoss);
+  const bodyRearLoad = q * baseBodyRearArea * (1 - dirtyAirRearLoss);
+  const floorFrontLoad = q * floorFrontArea * (1 - dirtyAirFloorLoss);
+  const floorRearLoad = q * floorRearArea * (1 - dirtyAirFloorLoss);
+
+  const downforceFrontN = frontWingLoad + bodyFrontLoad + floorFrontLoad;
+  const downforceRearN = rearWingLoad + bodyRearLoad + floorRearLoad;
   const totalDownforceN = downforceFrontN + downforceRearN;
 
-  // Induced drag from downforce + base CdA + wing CdA
-  const inducedCdA = 0.042 * (floorClA + frontWingClA + rearWingClA);
-  const totalCdA = (spec.baseDragAreaCdA + wingCdA + inducedCdA) * slipstreamDragMult;
-  const dragN = q * totalCdA;
+  const dragAreas = spec.dragAreas;
+  const bodyCdA = dragAreas
+    ? Math.max(0, finite(dragAreas.bodyCdA, 0))
+    : Math.max(0, finite(spec.baseDragAreaCdA, 0));
+  const wheelCdA = Math.max(0, finite(dragAreas?.exposedWheelsCdA, 0));
+  const coolingCdA = Math.max(0, finite(dragAreas?.coolingCdA, 0));
+  const wingCdA = frontWingCdA + rearWingCdA;
+  // Finite-wing induced drag: CL² × S / (π × AR × e), using effective C×A as the lift-area proxy.
+  // Defaults are generic provisional geometry, not measured values for any car era.
+  const referenceArea = Math.max(0.5, finite(spec.referenceAreaM2, 1.5));
+  const aspectRatio = Math.max(0.5, finite(spec.effectiveAspectRatio, 2.6));
+  const efficiency = clamp(finite(spec.oswaldEfficiency, 0.82), 0.45, 1);
+  const totalLiftArea = totalDownforceN / Math.max(q, EPSILON);
+  const inducedCdA = q > 0
+    ? (totalLiftArea * totalLiftArea) / (Math.PI * aspectRatio * efficiency * referenceArea)
+    : 0;
+  const yawDragMultiplier = 1 + 0.35 * Math.sin(yawAngleRad) ** 2;
+  const baseDragArea = (bodyCdA + wheelCdA + coolingCdA) * yawDragMultiplier;
+  const totalDragArea = (baseDragArea + wingCdA + inducedCdA) * (1 - wakeDragReduction);
+  const bodyDragN = q * bodyCdA * yawDragMultiplier * (1 - wakeDragReduction);
+  const exposedWheelDragN = q * wheelCdA * yawDragMultiplier * (1 - wakeDragReduction);
+  const coolingDragN = q * coolingCdA * yawDragMultiplier * (1 - wakeDragReduction);
+  const wingDragN = q * wingCdA * (1 - wakeDragReduction);
+  const inducedDragN = q * inducedCdA * (1 - wakeDragReduction);
+  const dragN = bodyDragN + exposedWheelDragN + coolingDragN + wingDragN + inducedDragN;
+  const baseDragNWithoutWake = q * (baseDragArea + wingCdA + inducedCdA);
+  const wakeDragReductionN = Math.max(0, baseDragNWithoutWake - dragN);
 
-  const aeroBalanceFrontPct =
-    totalDownforceN > 10 ? (downforceFrontN / totalDownforceN) * 100 : spec.aeroBalanceBaseFrontPct;
+  // Sideforce is signed against lateral relative airflow; fallback coefficient area is provisional.
+  const sideForceArea = Math.max(0, finite(spec.sideForceAreaM2, bodyCdA * 0.35));
+  const sideForceN = -q * sideForceArea * Math.sin(yawAngleRad) * Math.cos(yawAngleRad);
+  const dragForceBodyN: [number, number, number] = relativeAirSpeed > EPSILON
+    ? [
+        -dragN * relativeAir.x / relativeAirSpeed,
+        -dragN * relativeAir.y / relativeAirSpeed,
+        -dragN * relativeAir.z / relativeAirSpeed,
+      ]
+    : [0, 0, 0];
 
-  return {
+  const frontRideHeightMm = 0.5 * (frontLeftRh + frontRightRh);
+  const rearRideHeightMm = 0.5 * (rearLeftRh + rearRightRh);
+  const floorReference = Math.max(0.05, finite(spec.groundEffect.peakClA, 0.5));
+  const floorPerformanceFront = clamp(floorFrontArea / Math.max(0.01, floorReference * baseFrontShare), 0, 1.5);
+  const floorPerformanceRear = clamp(floorRearArea / Math.max(0.01, floorReference * (1 - baseFrontShare)), 0, 1.5);
+  const floorBottoming = Math.min(frontLeftRh, frontRightRh, rearLeftRh, rearRightRh) <= 1.0;
+  const aeroBalanceFrontPct = totalDownforceN > EPSILON
+    ? (downforceFrontN / totalDownforceN) * 100
+    : clamp(spec.aeroBalanceBaseFrontPct, 0, 100);
+
+  const points = {
+    frontWingBodyM: cpFrontWing,
+    rearWingBodyM: cpRearWing,
+    floorFrontBodyM: cpFloorFront,
+    diffuserBodyM: cpDiffuser,
+    dragBodyM: cpDrag,
+    sideForceBodyM: cpSide,
+  };
+  const forceFrontWing = { x: 0, y: -frontWingLoad, z: 0 };
+  const forceRearWing = { x: 0, y: -rearWingLoad, z: 0 };
+  const forceBodyFront = { x: 0, y: -bodyFrontLoad, z: 0 };
+  const forceBodyRear = { x: 0, y: -bodyRearLoad, z: 0 };
+  const forceFloorFront = { x: 0, y: -floorFrontLoad, z: 0 };
+  const forceFloorRear = { x: 0, y: -floorRearLoad, z: 0 };
+  const forceDrag = { x: dragForceBodyN[0], y: dragForceBodyN[1], z: dragForceBodyN[2] };
+  const forceSide = { x: sideForceN, y: 0, z: 0 };
+  const moments = [
+    momentAt(cpFrontWing, forceFrontWing),
+    momentAt(cpRearWing, forceRearWing),
+    momentAt(cpDrag, forceDrag),
+    momentAt(cpSide, forceSide),
+    momentAt(cpFloorFront, forceFloorFront),
+    momentAt(cpDiffuser, forceFloorRear),
+    momentAt(cpFloorFront, forceBodyFront),
+    momentAt(cpDiffuser, forceBodyRear),
+  ];
+  const totalMoment = moments.reduce(
+    (sum, item) => ({ x: sum.x + item.x, y: sum.y + item.y, z: sum.z + item.z }),
+    { x: 0, y: 0, z: 0 }
+  );
+
+  const telemetry: AeroTelemetry = {
+    dynamicPressurePa: q,
+    relativeAirSpeedMps: relativeAirSpeed,
+    relativeAirVelocityBodyMps: [relativeAir.x, relativeAir.y, relativeAir.z],
     downforceFrontN,
     downforceRearN,
     totalDownforceN,
+    frontWingDownforceN: frontWingLoad,
+    rearWingDownforceN: rearWingLoad,
+    bodyFrontDownforceN: bodyFrontLoad,
+    bodyRearDownforceN: bodyRearLoad,
+    floorFrontDownforceN: floorFrontLoad,
+    floorRearDownforceN: floorRearLoad,
     dragN,
+    dragAreaCdA: totalDragArea,
+    bodyDragN,
+    exposedWheelDragN,
+    coolingDragN,
+    wingDragN,
+    inducedDragN,
+    sideForceN,
     aeroBalanceFrontPct,
+    frontRideHeightMm,
+    rearRideHeightMm,
+    floorPerformanceFront,
+    floorPerformanceRear,
+    drsDeployment,
+    activeAeroDeployment: activeDeployment,
+    dirtyAirIntensity: clamp(finite(wake?.intensity, finite(input.dirtyAirFactor, 0)), 0, 1),
+    dirtyAirFrontLoss,
+    dirtyAirRearLoss,
+    wakeDragReductionN,
+    pitchMomentNm: totalMoment.x,
+    rollMomentNm: totalMoment.z,
+    yawMomentNm: totalMoment.y,
+    centersOfPressure: points,
+  };
+
+  return {
+    ...telemetry,
     floorBottoming,
-    porpoisingForceN,
+    porpoisingForceN: 0,
+    dragForceBodyN,
+    dragCenterBodyM: cpDrag,
+    sideForceCenterBodyM: cpSide,
+    frontWingCenterBodyM: cpFrontWing,
+    rearWingCenterBodyM: cpRearWing,
+    bodyFrontCenterBodyM: cpFloorFront,
+    bodyRearCenterBodyM: cpDiffuser,
+    floorFrontCenterBodyM: cpFloorFront,
+    diffuserCenterBodyM: cpDiffuser,
   };
 }
