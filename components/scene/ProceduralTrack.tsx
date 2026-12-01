@@ -164,12 +164,23 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       if (p.kerbLeft && i < n) {
         const pNext = samples[(i + 1) % n];
         const nextLeftW = pNext.leftWidthM ?? pNext.width * 0.5;
-        const kw = 1.35;
+        const profile = track.canonicalLayout?.kerbProfiles.find(
+          (entry) => entry.id === p.kerbLeftProfileId
+        );
+        const nextProfile = track.canonicalLayout?.kerbProfiles.find(
+          (entry) => entry.id === pNext.kerbLeftProfileId
+        ) ?? profile;
+        const kw = profile?.widthM ?? 1.35;
+        const nextKw = nextProfile?.widthM ?? kw;
+        const innerH = profile?.innerHeightM ?? 0.025;
+        const outerH = profile?.outerHeightM ?? 0.045;
+        const nextInnerH = nextProfile?.innerHeightM ?? innerH;
+        const nextOuterH = nextProfile?.outerHeightM ?? outerH;
         const b = kerbVertCount;
-        kerbPos.push(p.x - p.nx * (leftW + kw), p.y - p.ny * leftW + 0.045, p.z - p.nz * (leftW + kw));
-        kerbPos.push(p.x - p.nx * leftW, p.y - p.ny * leftW + 0.025, p.z - p.nz * leftW);
-        kerbPos.push(pNext.x - pNext.nx * (nextLeftW + kw), pNext.y - pNext.ny * nextLeftW + 0.045, pNext.z - pNext.nz * (nextLeftW + kw));
-        kerbPos.push(pNext.x - pNext.nx * nextLeftW, pNext.y - pNext.ny * nextLeftW + 0.025, pNext.z - pNext.nz * nextLeftW);
+        kerbPos.push(p.x - p.nx * (leftW + kw), p.y - p.ny * leftW + outerH, p.z - p.nz * (leftW + kw));
+        kerbPos.push(p.x - p.nx * leftW, p.y - p.ny * leftW + innerH, p.z - p.nz * leftW);
+        kerbPos.push(pNext.x - pNext.nx * (nextLeftW + nextKw), pNext.y - pNext.ny * nextLeftW + nextOuterH, pNext.z - pNext.nz * (nextLeftW + nextKw));
+        kerbPos.push(pNext.x - pNext.nx * nextLeftW, pNext.y - pNext.ny * nextLeftW + nextInnerH, pNext.z - pNext.nz * nextLeftW);
         for (let k = 0; k < 4; k++) kerbCol.push(kc[0], kc[1], kc[2]);
         kerbIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
         kerbVertCount += 4;
@@ -177,12 +188,23 @@ export const ProceduralTrack: React.FC<ProceduralTrackProps> = ({
       if (p.kerbRight && i < n) {
         const pNext = samples[(i + 1) % n];
         const nextRightW = pNext.rightWidthM ?? pNext.width * 0.5;
-        const kw = 1.35;
+        const profile = track.canonicalLayout?.kerbProfiles.find(
+          (entry) => entry.id === p.kerbRightProfileId
+        );
+        const nextProfile = track.canonicalLayout?.kerbProfiles.find(
+          (entry) => entry.id === pNext.kerbRightProfileId
+        ) ?? profile;
+        const kw = profile?.widthM ?? 1.35;
+        const nextKw = nextProfile?.widthM ?? kw;
+        const innerH = profile?.innerHeightM ?? 0.025;
+        const outerH = profile?.outerHeightM ?? 0.045;
+        const nextInnerH = nextProfile?.innerHeightM ?? innerH;
+        const nextOuterH = nextProfile?.outerHeightM ?? outerH;
         const b = kerbVertCount;
-        kerbPos.push(p.x + p.nx * rightW, p.y + p.ny * rightW + 0.025, p.z + p.nz * rightW);
-        kerbPos.push(p.x + p.nx * (rightW + kw), p.y + p.ny * rightW + 0.045, p.z + p.nz * (rightW + kw));
-        kerbPos.push(pNext.x + pNext.nx * nextRightW, pNext.y + pNext.ny * nextRightW + 0.025, pNext.z + pNext.nz * nextRightW);
-        kerbPos.push(pNext.x + pNext.nx * (nextRightW + kw), pNext.y + pNext.ny * nextRightW + 0.045, pNext.z + pNext.nz * (nextRightW + kw));
+        kerbPos.push(p.x + p.nx * rightW, p.y + p.ny * rightW + innerH, p.z + p.nz * rightW);
+        kerbPos.push(p.x + p.nx * (rightW + kw), p.y + p.ny * rightW + outerH, p.z + p.nz * (rightW + kw));
+        kerbPos.push(pNext.x + pNext.nx * nextRightW, pNext.y + pNext.ny * nextRightW + nextInnerH, pNext.z + pNext.nz * nextRightW);
+        kerbPos.push(pNext.x + pNext.nx * (nextRightW + nextKw), pNext.y + pNext.ny * nextRightW + nextOuterH, pNext.z + pNext.nz * (nextRightW + nextKw));
         for (let k = 0; k < 4; k++) kerbCol.push(kc[0], kc[1], kc[2]);
         kerbIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
         kerbVertCount += 4;
