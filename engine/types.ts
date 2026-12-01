@@ -484,6 +484,8 @@ export interface TrackDrsZoneReference {
   detection: TrackLineReference;
   zoneStartFraction: number;
   zoneEndFraction: number;
+  /** True when the DRS zone intentionally covers the complete lap (legacy 0 -> 1). */
+  coversEntireLap?: boolean;
   direction: 'forward' | 'reverse';
 }
 
