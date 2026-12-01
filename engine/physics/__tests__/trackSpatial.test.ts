@@ -1,4 +1,4 @@
-import { TrackSamplePoint, TrackSpec } from '../../types';
+import type { CanonicalTrackLayout, TrackSamplePoint, TrackSpec } from '../../types';
 import { createCanonicalTrackLayout } from '../../../data/trackBuilder';
 import { TrackSpatialIndex } from '../trackSpatial';
 import { validateCanonicalTrackLayout } from '../trackGeometryValidation';
@@ -126,7 +126,7 @@ function runTrackSpatialTests(): void {
   assert(canonicalRoadQuery.surfaceMaterial?.calibrationStatus === 'unvalidated',
     'uncalibrated surface coefficients are explicitly identified, not applied as verified data');
 
-  const pitLaneLayout = {
+  const pitLaneLayout: CanonicalTrackLayout = {
     ...canonicalSpec.canonicalLayout!,
     pitLane: {
       id: 'test-pit-lane',
@@ -165,6 +165,14 @@ function runTrackSpatialTests(): void {
     'pit lane exposes an independent longitudinal coordinate');
   near(pitQuery.groundY, 0.02, 1e-6,
     'pit-lane contact height matches its rendered 20 mm lift');
+  assert(pitQuery.surfacePoint !== undefined,
+    'separate pit-lane query exposes its own physical contact frame');
+  near(pitQuery.surfacePoint!.tx, 1, 1e-6,
+    'pit-lane contact tangent comes from the pit-lane centreline');
+  near(pitQuery.surfacePoint!.ux, 0, 1e-6,
+    'flat pit-lane surface normal is independent of the nearby main-track frame');
+  near(pitQuery.surfacePoint!.uy, 1, 1e-6,
+    'pit-lane contact normal points upward');
   assert(pitQuery.surfaceMaterialId === 'asphalt-default',
     'pit-lane contact resolves the authored pit road surface material');
   const outsidePit = pitIndex.query(700, 700);
