@@ -152,9 +152,16 @@ export const F1Hud: React.FC<F1HudProps> = ({
       ? trackSpec.canonicalLayout.drsZones.map((zone) => ({
           zoneStartFrac: zone.zoneStartFraction,
           zoneEndFrac: zone.zoneEndFraction,
+          coversEntireLap: zone.coversEntireLap === true,
           direction: zone.direction,
         }))
-      : trackSpec.drsZones.map((zone) => ({ ...zone, direction: 'forward' as const }));
+      : trackSpec.drsZones.map((zone) => ({
+          ...zone,
+          zoneStartFrac: ((zone.zoneStartFrac % 1) + 1) % 1,
+          zoneEndFrac: ((zone.zoneEndFrac % 1) + 1) % 1,
+          coversEntireLap: Math.abs(zone.zoneEndFrac - zone.zoneStartFrac) >= 1 - 1e-9,
+          direction: 'forward' as const,
+        }));
     const sectorMarkers = sectorFractions.map(lineAtFraction);
     const startFinish = lineAtFraction(startFinishFraction);
     const drsPaths = drsZoneFractions.map((zone) => {
@@ -166,7 +173,7 @@ export const F1Hud: React.FC<F1HudProps> = ({
       for (let count = 0; count < pts.length; count++) {
         const p = pts[index];
         points.push(toSvg(p.x, p.z));
-        if (index === end) break;
+        if (!zone.coversEntireLap && index === end) break;
         index = (index + step + pts.length) % pts.length;
       }
       return points.map(([x, y], idx) =>
