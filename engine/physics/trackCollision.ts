@@ -193,10 +193,10 @@ export class CanonicalTrackObstacleIndex {
         halfLengthM,
         halfHeightM,
         halfThicknessM,
-        minX: Math.min(source.start.x, source.end.x) - halfThicknessM,
-        maxX: Math.max(source.start.x, source.end.x) + halfThicknessM,
-        minZ: Math.min(source.start.z, source.end.z) - halfThicknessM,
-        maxZ: Math.max(source.start.z, source.end.z) + halfThicknessM,
+        minX: center.x - extentX,
+        maxX: center.x + extentX,
+        minZ: center.z - extentZ,
+        maxZ: center.z + extentZ,
       };
     });
     this.visited = new Uint32Array(this.obstacles.length);
