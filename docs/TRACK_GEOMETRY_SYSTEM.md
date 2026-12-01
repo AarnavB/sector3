@@ -316,3 +316,10 @@ The collision shape remains a simplified chassis OBB, not a complete vehicle con
 - DRS detection eligibility is cleared while the vehicle occupies the canonical pit-lane surface, preventing a detection pass from carrying through a pit traversal.
 
 The separate pit lane still lacks actual entry/exit connector curve data, pit-box geometry, and a main-track-to-pit-track longitudinal progress mapping. The added map line is a projection of the pit-lane source centreline, not proof of a continuous driveable pit route.
+
+
+### Source-topology diagnostics
+
+The canonical validator now checks zero-length centreline segments and non-adjacent plan-view control-polygon crossings. Grade-separated crossings are allowed when their interpolated elevations differ by at least 1.2 m. Same-grade crossings in `custom-user`, open-geospatial, official-reference or verified source layouts are validation errors. Existing `manual-reconstruction` catalogue entries remain loadable but return explicit warnings: their control polygon is provisional and must not be described as a verified smooth road spline. The validator result includes both `errors` and `warnings` so authoring/import tools can display the distinction.
+
+The skidpad's legacy DRS interval spans fraction 0 through 1. Canonical migration now represents this as a normalized seam interval with `coversEntireLap: true`, preserving its full-lap meaning without treating equal endpoints as an empty zone.
