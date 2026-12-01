@@ -681,6 +681,7 @@ export class TrackSpatialIndex {
       let right: [number, number, number] = rightLength > 1e-8
         ? [rightRaw[0] / rightLength, rightRaw[1] / rightLength, rightRaw[2] / rightLength]
         : [1, 0, 0];
+      const unbankedRight: [number, number, number] = [...right];
       const up = normalise3(
         right[1] * tz - right[2] * ty,
         right[2] * tx - right[0] * tz,
@@ -695,9 +696,9 @@ export class TrackSpatialIndex {
         right[2] * cb + up[2] * sb,
       ];
       const bankedUp: [number, number, number] = [
-        up[0] * cb - (rightRaw[0] / (rightLength || 1)) * sb,
-        up[1] * cb - (rightRaw[1] / (rightLength || 1)) * sb,
-        up[2] * cb - (rightRaw[2] / (rightLength || 1)) * sb,
+        up[0] * cb - unbankedRight[0] * sb,
+        up[1] * cb - unbankedRight[1] * sb,
+        up[2] * cb - unbankedRight[2] * sb,
       ];
       const lateral =
         (x - px) * right[0] +
