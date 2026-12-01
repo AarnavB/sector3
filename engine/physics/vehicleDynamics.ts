@@ -427,10 +427,9 @@ export class VehicleDynamicsEngine {
           direction: zone.direction,
         }))
       : this.track.spec.drsZones.map((zone) => ({
-          zoneStartFrac: zone.zoneStartFrac,
+          zoneStartFrac: ((zone.zoneStartFrac % 1) + 1) % 1,
           zoneEndFrac: ((zone.zoneEndFrac % 1) + 1) % 1,
           coversEntireLap: Math.abs(zone.zoneEndFrac - zone.zoneStartFrac) >= 1 - 1e-9,
-          zoneStartFrac: ((zone.zoneStartFrac % 1) + 1) % 1,
           direction: 'forward' as const,
         }));
     if (!cgQuery.inPitLane) {
