@@ -78,8 +78,10 @@ export function resolveTracksideBarrierProxyContact(
   const penetrationM = Math.abs(lateral) + projectedHalfExtent - barrierLateral;
   if (penetrationM <= 0) return null;
 
-  const bodyContactX = leftProjection >= 0 ? halfWidth : -halfWidth;
-  const bodyContactZ = forwardProjection >= 0 ? halfLength : -halfLength;
+  const bodyContactX =
+    Math.abs(leftProjection) > 1e-6 ? Math.sign(leftProjection) * halfWidth : 0;
+  const bodyContactZ =
+    Math.abs(forwardProjection) > 1e-6 ? Math.sign(forwardProjection) * halfLength : 0;
   const contactOffsetWorld = rotateVector(body.orientationBodyToWorld, {
     x: bodyContactX,
     y: contactHeight,
