@@ -326,6 +326,13 @@ export const MainSelector: React.FC<MainSelectorProps> = ({
                     <div className="text-[11px] text-slate-400">
                       {tr.city}, {tr.country}
                     </div>
+                    <div className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-300/80">
+                      {tr.geometryProvenance?.confidence === 'synthetic'
+                        ? 'Synthetic Test Geometry'
+                        : tr.geometryProvenance?.confidence === 'provisional'
+                          ? 'Provisional Reconstruction'
+                          : tr.geometryProvenance?.confidence ?? 'Unclassified Geometry'}
+                    </div>
                     <div className="mt-1 flex gap-2 font-mono text-[10px] text-slate-300">
                       <span>{(tr.lengthMeters / 1000).toFixed(3)} km</span>
                       <span>· {tr.drsZones.length} DRS</span>
