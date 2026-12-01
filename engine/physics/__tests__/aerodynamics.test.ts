@@ -151,6 +151,10 @@ function runAerodynamicsTests(): void {
     ...map,
     frontDownforceAreaM2: [[1], [2]],
   }), 'Malformed map dimensions must fail validation');
+  assert(!validateAeroRideHeightMap({
+    ...map,
+    frontDownforceAreaM2: [[26, 1], [1, 1]],
+  }), 'Out-of-range effective coefficient area must fail map validation');
   const mapSpec = {
     ...car.aero,
     groundEffect: { ...car.aero.groundEffect, rideHeightMap: map },
@@ -270,6 +274,18 @@ function runAerodynamicsTests(): void {
     rearRideHeightRightMm: Number.NaN,
     setup: { ...setup, frontWingAngle: Number.NaN },
   }));
+  const extremeSpeed = evaluateAerodynamics(aeroInput({
+    relativeAirVelocityBodyMps: {
+      x: Number.MAX_VALUE,
+      y: Number.MAX_VALUE,
+      z: Number.MAX_VALUE,
+    },
+  }));
+  assert(Number.isFinite(extremeSpeed.dynamicPressurePa) &&
+    Number.isFinite(extremeSpeed.totalDownforceN) &&
+    extremeSpeed.relativeAirSpeedMps <= 250,
+    'Unrepresentable relative-air magnitude must remain bounded and finite');
+
   assert([
     sanitized.dynamicPressurePa,
     sanitized.totalDownforceN,
