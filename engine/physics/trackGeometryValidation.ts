@@ -13,6 +13,30 @@ function finite(value: number): boolean {
   return Number.isFinite(value);
 }
 
+function findPlanarSegmentIntersection(
+  a: TrackCanonicalCentrelinePoint,
+  b: TrackCanonicalCentrelinePoint,
+  c: TrackCanonicalCentrelinePoint,
+  d: TrackCanonicalCentrelinePoint
+): { ta: number; tb: number } | null {
+  const abX = b.x - a.x;
+  const abZ = b.z - a.z;
+  const cdX = d.x - c.x;
+  const cdZ = d.z - c.z;
+  const denominator = abX * cdZ - abZ * cdX;
+  if (Math.abs(denominator) < 1e-9) return null;
+
+  const acX = c.x - a.x;
+  const acZ = c.z - a.z;
+  const ta = (acX * cdZ - acZ * cdX) / denominator;
+  const tb = (acX * abZ - acZ * abX) / denominator;
+  const epsilon = 1e-6;
+  if (ta <= epsilon || ta >= 1 - epsilon || tb <= epsilon || tb >= 1 - epsilon) {
+    return null;
+  }
+  return { ta, tb };
+}
+
 function validatePoint(
   point: TrackCanonicalCentrelinePoint,
   index: number,
@@ -147,6 +171,34 @@ export function validateCanonicalTrackLayout(
   layout.centreline.forEach((point, index) => validatePoint(
     point, index, surfaceIds, kerbIds, errors
   ));
+
+  // Validate the closed control polygon. Adjacent segments are expected to share
+  // endpoints; non-adjacent plan-view crossings are only allowed when their
+  // interpolated elevations are clearly grade-separated (e.g. an overpass).
+  const centrelineCount = layout.centreline.length;
+  for (let i = 0; i < centrelineCount; i++) {
+    const a = layout.centreline[i];
+    const b = layout.centreline[(i + 1) % centrelineCount];
+    if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) < 1e-3) {
+      errors.push('centreline segment[' + i + ']: zero-length or duplicate consecutive points');
+    }
+
+    for (let j = i + 2; j < centrelineCount; j++) {
+      // First and last segments are adjacent at the implicit closed-loop seam.
+      if (i === 0 && j === centrelineCount - 1) continue;
+      const c = layout.centreline[j];
+      const d = layout.centreline[(j + 1) % centrelineCount];
+      const intersection = findPlanarSegmentIntersection(a, b, c, d);
+      if (!intersection) continue;
+      const yA = a.y + (b.y - a.y) * intersection.ta;
+      const yB = c.y + (d.y - c.y) * intersection.tb;
+      if (Math.abs(yA - yB) < 1.2) {
+        errors.push(
+          'centreline segments[' + i + '] and [' + j + ']: same-grade self-intersection'
+        );
+      }
+    }
+  }
 
   uniqueIds(layout.boundaries.map((boundary) => boundary.id), 'boundaries');
   for (const boundary of layout.boundaries) {
