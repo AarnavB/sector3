@@ -196,3 +196,55 @@ A provisional reconstruction may still be playable, but its label must remain vi
 This document records a source inspection of the named branch. It does **not** claim that Stage 5 implementation is complete. No npm command, physics test, graphics test, audio test, production build, browser drive, or collision scenario was executed during this remote audit. The GitHub connector can inspect and commit repository text, but it does not provide a live local Next.js browser session or a physics runtime in this workflow.
 
 The next implementation increment should begin with a tested runtime geometry/query core, then wire its output into rendering, wheel contacts, collision, timing, pit/DRS and map systems. This baseline document intentionally records the architecture before those changes.
+
+
+---
+
+## Stage 5 implementation increment — shared queries, crossings and provisional wall response
+
+**Updated:** 2026-12-01  
+**Status:** Partial implementation committed; not validated by executing the project.
+
+### Runtime query work completed
+
+- `TrackSpatialIndex` now builds a static 64 m X/Z uniform grid over centreline segment AABBs when a track is loaded.
+- Closest-centreline queries project onto the continuous nearest sample segment rather than returning only the nearest sample vertex. The result carries segment index and interpolated longitudinal distance.
+- Added `positionAtS` for wrapped longitudinal-coordinate sampling and `closestCentreline` as an explicit query name.
+- Replaced per-sample world-up frame reconstruction with a parallel-transported lateral frame and distributed closed-loop twist correction. Banking is applied after frame transport.
+- Added geometric forward-line crossing queries with within-step crossing interpolation and road-width gating.
+- Sector and start/finish timing now use directed crossings. DRS detection points are checked as directed crossings and no longer use the previous broad fraction tolerance.
+- Lap validity now uses the four wheel contact-position projections. The current provisional rule invalidates only when all four tyre projections are beyond the legal road/kerb envelope; it does not treat chassis overhang alone as a violation.
+- The HUD minimap now outlines the road from the same sampled left/right cross-section offsets rather than drawing only a centreline stroke.
+
+### Collision work completed, with explicit limits
+
+- Added a generic static-contact impulse solver. It accounts for relative contact-point velocity, normal impulse, Coulomb-limited tangential impulse, the world-space inverse inertia transform, and angular impulse from `r × J`.
+- Residual overlap is resolved by bounded positional correction; that correction is not used as the primary collision response.
+- Replaced the prior CG teleport/reflection boundary clamp with a provisional single-contact barrier proxy.
+- The legacy renderer and proxy now share `TRACKSIDE_BARRIER_OFFSET_FROM_ROAD_M = 14.5` metres. The proxy uses a 0.95 m half-width contact radius and provisional restitution/friction values.
+
+**This is not yet a full physical circuit obstacle implementation.** The source data still has no per-layout barrier segments, barrier height, obstacle categories/material definitions, tyre-barrier deformation, wheel/body proxy shapes or swept contact geometry. The proxy follows the existing generic wall strip and must not be described as verified barrier geometry or full-body collision fidelity.
+
+### Tests added
+
+- `engine/physics/__tests__/trackSpatial.test.ts`: closed-loop frame orthogonality, nearest-segment projection, signed lateral offset, arc-length lookup/wrap, surface classification, far-off-track queries and directed line-crossing direction/time.
+- `engine/physics/__tests__/trackCollision.test.ts`: shared legacy barrier envelope, impulse direction, friction, off-axis angular response, separating contacts, bounded correction and kinetic-energy check.
+- Both tests are included in `npm run test:physics`.
+
+The test files were added, but **they have not been executed** in this connected GitHub-only environment. No result is claimed as passing.
+
+### Remaining Stage 5 work
+
+1. Replace compact blueprints with source-backed 3D circuit data and independently validate each layout; all named layouts remain provisional.
+2. Introduce the complete canonical source/runtime schema for cross-sections, left/right boundaries, surface regions, kerb profiles, runoff polygons, obstacles, pit lane, grid, start/finish, sectors and DRS.
+3. Replace flat road/kerb assumptions with one geometry compiler that emits matching physical contact, render, map and collision features.
+4. Replace generic surface multipliers with data-driven per-surface properties, local water depth/wetness, drainage and roughness connected to the tyre model.
+5. Replace the legacy barrier proxy with per-circuit obstacle geometry, wheel/body collision shapes, multi-contact resolution and continuous collision detection.
+6. Replace the fraction-based pit lane with connected pit-lane geometry, entry/exit connectors, pit boxes and speed zones.
+7. Migrate the custom track builder to validated canonical source data.
+8. Extend the minimap and selector previews to sectors, start/finish, DRS, pits, boundaries and other supported features.
+9. Complete geometry, contact, collision, track-system and load/disposal integration tests, then run all project commands and browser driving scenarios.
+
+### Validation limitations
+
+The GitHub connector can read and commit source files but does not expose a local Node.js runtime or browser session here. The repository could not be cloned from the execution container because outbound GitHub DNS/network access is unavailable. Therefore `npm run typecheck`, `npm run test:physics`, `npm run test:graphics`, `npm run test:audio`, `npm run build`, Vercel deployment verification and all live driving/collision scenarios remain **not run**. No GitHub Actions pass or browser result is being inferred from source commits.
