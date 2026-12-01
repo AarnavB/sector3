@@ -1064,7 +1064,7 @@ export class TrackSpatialIndex {
     const runoffSurfaceId = lateralOffsetM < 0
       ? point.runoffLeftSurfaceId
       : point.runoffRightSurfaceId;
-    const surfaceMaterialId =
+    let surfaceMaterialId =
       surface === 'pit' ? 'pit-default' :
       surface === 'kerb'
         ? kerbProfile?.surfaceId ?? (lateralOffsetM < 0 ? point.kerbLeftSurfaceId : point.kerbRightSurfaceId) ?? 'kerb-default' :
