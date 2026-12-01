@@ -124,6 +124,39 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
     });
   }
 
+  // Runtime geometry is the sampled polyline rendered by Three.js. Recompute
+  // longitudinal coordinates from those exact sample-to-sample chords (including
+  // the closing chord) so contact queries, timing and rendered geometry share an
+  // identical track length rather than mixing dense-spline arc length with chords.
+  let sampledArcLengthM = 0;
+  if (samples.length > 0) samples[0].s = 0;
+  for (let i = 1; i < samples.length; i++) {
+    const previous = samples[i - 1];
+    const current = samples[i];
+    sampledArcLengthM += Math.hypot(
+      current.x - previous.x,
+      current.y - previous.y,
+      current.z - previous.z
+    );
+    current.s = sampledArcLengthM;
+  }
+  if (samples.length > 1) {
+    const firstSample = samples[0];
+    const lastSample = samples[samples.length - 1];
+    const closingChord = Math.hypot(
+      firstSample.x - lastSample.x,
+      firstSample.y - lastSample.y,
+      firstSample.z - lastSample.z
+    );
+    const sampledTotalLengthM = sampledArcLengthM + closingChord;
+    if (sampledTotalLengthM > 1e-9) {
+      totalArc = sampledTotalLengthM;
+      for (const sample of samples) {
+        sample.frac = sample.s / sampledTotalLengthM;
+      }
+    }
+  }
+
   // Compute tangents and parallel-transported lateral frames.
   const m = samples.length;
   const tangents: Array<[number, number, number]> = new Array(m);
