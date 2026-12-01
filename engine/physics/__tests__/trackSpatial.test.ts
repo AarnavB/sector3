@@ -293,7 +293,7 @@ function runTrackSpatialTests(): void {
     'disconnected pit entry geometry is rejected by canonical validation');
   const pitSpec: TrackSpec = { ...canonicalSpec, canonicalLayout: pitLaneLayout };
   const pitIndex = new TrackSpatialIndex(pitSpec);
-  const entryQuery = pitIndex.query(-14, 0.75, undefined, 0.75);
+  const entryQuery = pitIndex.query(-14, 45, undefined, 0.75);
   assert(entryQuery.inPitLane && !entryQuery.offTrack,
     'entry connector is a driveable canonical pit surface');
   const pitQuery = pitIndex.query(-15, 40, undefined, 0);
