@@ -1,4 +1,4 @@
-import { SurfaceType, TrackNode, TrackSamplePoint, TrackSpec, TrackSurfaceDefinition } from '../types';
+import { SurfaceType, TrackKerbProfile, TrackNode, TrackSamplePoint, TrackSpec, TrackSurfaceDefinition } from '../types';
 import { assertCanonicalTrackLayout } from './trackGeometryValidation';
 
 /** Shared legacy barrier-envelope offset used by the current renderer and proxy collision. */
@@ -68,6 +68,8 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
     leftWidthM: number;
     rightWidthM: number;
     roadSurfaceId?: string;
+    kerbLeftProfileId?: string;
+    kerbRightProfileId?: string;
     kerbLeftSurfaceId?: string;
     kerbRightSurfaceId?: string;
     runoffLeftSurfaceId?: string;
@@ -109,6 +111,8 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
           ? lerp(canonicalPoints[i].rightWidthM, canonicalPoints[(i + 1) % n].rightWidthM, t)
           : lerp(n1.width * 0.5, n2.width * 0.5, t),
         roadSurfaceId: canonicalPoints ? canonicalPoints[i].roadSurfaceId : undefined,
+        kerbLeftProfileId: canonicalPoints ? canonicalPoints[i].kerbLeftProfileId : undefined,
+        kerbRightProfileId: canonicalPoints ? canonicalPoints[i].kerbRightProfileId : undefined,
         kerbLeftSurfaceId: canonicalPoints
           ? kerbProfileById.get(canonicalPoints[i].kerbLeftProfileId ?? '')?.surfaceId
           : undefined,
@@ -169,6 +173,8 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
       leftWidthM: lerp(pA.leftWidthM, pB.leftWidthM, alpha),
       rightWidthM: lerp(pA.rightWidthM, pB.rightWidthM, alpha),
       roadSurfaceId: alpha < 0.5 ? pA.roadSurfaceId : pB.roadSurfaceId,
+      kerbLeftProfileId: alpha < 0.5 ? pA.kerbLeftProfileId : pB.kerbLeftProfileId,
+      kerbRightProfileId: alpha < 0.5 ? pA.kerbRightProfileId : pB.kerbRightProfileId,
       kerbLeftSurfaceId: alpha < 0.5 ? pA.kerbLeftSurfaceId : pB.kerbLeftSurfaceId,
       kerbRightSurfaceId: alpha < 0.5 ? pA.kerbRightSurfaceId : pB.kerbRightSurfaceId,
       runoffLeftSurfaceId: alpha < 0.5 ? pA.runoffLeftSurfaceId : pB.runoffLeftSurfaceId,
@@ -486,6 +492,8 @@ function interpolateTrackPoint(
     leftWidthM: lerp(a.leftWidthM ?? a.width * 0.5, b.leftWidthM ?? b.width * 0.5, t),
     rightWidthM: lerp(a.rightWidthM ?? a.width * 0.5, b.rightWidthM ?? b.width * 0.5, t),
     roadSurfaceId: t < 0.5 ? a.roadSurfaceId : b.roadSurfaceId,
+    kerbLeftProfileId: t < 0.5 ? a.kerbLeftProfileId : b.kerbLeftProfileId,
+    kerbRightProfileId: t < 0.5 ? a.kerbRightProfileId : b.kerbRightProfileId,
     kerbLeftSurfaceId: t < 0.5 ? a.kerbLeftSurfaceId : b.kerbLeftSurfaceId,
     kerbRightSurfaceId: t < 0.5 ? a.kerbRightSurfaceId : b.kerbRightSurfaceId,
     runoffLeftSurfaceId: t < 0.5 ? a.runoffLeftSurfaceId : b.runoffLeftSurfaceId,
@@ -516,6 +524,7 @@ export class TrackSpatialIndex {
   private readonly cellSizeM = 64;
   private readonly segmentCells = new Map<string, number[]>();
   private readonly surfaceMaterialsById = new Map<string, TrackSurfaceDefinition>();
+  private readonly kerbProfilesById = new Map<string, TrackKerbProfile>();
   private readonly surfaceMaterialsByType = new Map<SurfaceType, TrackSurfaceDefinition>();
   private readonly visitedSegments: Uint32Array;
   private queryStamp = 0;
@@ -527,6 +536,9 @@ export class TrackSpatialIndex {
   constructor(spec: TrackSpec) {
     this.spec = spec;
     if (spec.canonicalLayout) assertCanonicalTrackLayout(spec.canonicalLayout);
+    for (const profile of spec.canonicalLayout?.kerbProfiles ?? []) {
+      this.kerbProfilesById.set(profile.id, profile);
+    }
     for (const material of spec.canonicalLayout?.surfaceMaterials ?? []) {
       this.surfaceMaterialsById.set(material.id, material);
       if (!this.surfaceMaterialsByType.has(material.type)) {
@@ -786,6 +798,11 @@ export class TrackSpatialIndex {
     const sideWidthM = lateralOffsetM < 0 ? leftWidthM : rightWidthM;
     const absoluteLateral = Math.abs(lateralOffsetM);
     const distanceBeyondRoadEdgeM = absoluteLateral - sideWidthM;
+    const kerbProfileId = lateralOffsetM < 0 ? point.kerbLeftProfileId : point.kerbRightProfileId;
+    const kerbProfile = kerbProfileId ? this.kerbProfilesById.get(kerbProfileId) ?? null : null;
+    const kerbWidthM = kerbProfile?.widthM ?? 1.35;
+    const kerbInnerHeightM = kerbProfile?.innerHeightM ?? 0.025;
+    const kerbOuterHeightM = kerbProfile?.outerHeightM ?? 0.045;
     const fraction = point.frac;
     const entry = this.spec.pitLaneEntryFrac;
     const exit = this.spec.pitLaneExitFrac;
@@ -805,7 +822,7 @@ export class TrackSpatialIndex {
       surface = 'pit';
     } else if (lateralOffsetM >= -leftWidthM && lateralOffsetM <= rightWidthM) {
       surface = 'asphalt';
-    } else if (distanceBeyondRoadEdgeM <= 1.35) {
+    } else if (distanceBeyondRoadEdgeM <= kerbWidthM) {
       const hasKerb = lateralOffsetM < 0 ? point.kerbLeft : point.kerbRight;
       if (hasKerb) {
         surface = 'kerb';
@@ -830,8 +847,8 @@ export class TrackSpatialIndex {
     let groundY: number;
 
     if (surface === 'kerb' && !offTrack) {
-      const kerbT = Math.max(0, Math.min(1, distanceBeyondRoadEdgeM / 1.35));
-      const kerbTopOffsetM = lerp(0.025, 0.045, kerbT);
+      const kerbT = Math.max(0, Math.min(1, distanceBeyondRoadEdgeM / kerbWidthM));
+      const kerbTopOffsetM = lerp(kerbInnerHeightM, kerbOuterHeightM, kerbT);
       groundY = roadEdgeY + kerbTopOffsetM;
       kerbBumpHeightM = kerbTopOffsetM - 0.02;
     } else if (surface === 'pit' || offTrack) {
@@ -851,7 +868,7 @@ export class TrackSpatialIndex {
     const surfaceMaterialId =
       surface === 'pit' ? 'pit-default' :
       surface === 'kerb'
-        ? (lateralOffsetM < 0 ? point.kerbLeftSurfaceId : point.kerbRightSurfaceId) ?? 'kerb-default' :
+        ? kerbProfile?.surfaceId ?? (lateralOffsetM < 0 ? point.kerbLeftSurfaceId : point.kerbRightSurfaceId) ?? 'kerb-default' :
       offTrack ? runoffSurfaceId ?? surface :
       point.roadSurfaceId ?? 'asphalt-default';
     const surfaceMaterial =
