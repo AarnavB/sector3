@@ -361,3 +361,15 @@ No build, test suite or browser scenario has been executed by this GitHub-only w
 - Fixed canonical `camberRad` being dropped at the sampler boundary. Sampled track points now retain camber, and the shared transported road frame applies banking plus camber around the local tangent.
 - The independent pit-lane contact frame and rendered pit-lane ribbon apply the same combined banking/camber, keeping wheel normals and visible surface aligned.
 - Added main-road and pit-lane camber regression assertions. No track-specific reference camber measurements are supplied; existing catalogue values remain provisional.
+
+
+## Stage 5 verification report — 2026-12-01
+
+**Verified source commit:** `dba89ec42a8dee9183d5a245fcce6228674f7548`  
+**GitHub Actions:** [https://github.com/AarnavB/sector3/actions/runs/46584334422](https://github.com/AarnavB/sector3/actions/runs/46584334422) — `success`
+
+The branch's validation workflow completed `npm ci`, TypeScript typecheck, physics/track regressions (including 240 Hz verification and aero tests), graphics tests, audio tests and the production build. The 240 Hz verification reported sample integrity for 29 circuit/test layouts. The track-specific tests cover continuous segment projection, 3D branch disambiguation, frame/camber invariants, directed line crossings, full-lap DRS seam semantics, surfaces/material calibration hooks, pit-lane queries and rigid-body obstacle impulses.
+
+No live browser simulation or visual driving/collision scenario was run. The Vercel status remains a provider-side `build-rate-limit` failure despite the successful GitHub Actions production build. `npm ci` reported one critical-severity dependency audit finding; no dependency security remediation was performed here.
+
+**Stage status remains partial, not complete:** the existing named circuit catalogue is still provisional and not survey-verified; current catalogue layouts contain no authored per-circuit obstacle segments or connected pit entry/exit and pit boxes; wet/water surface regions are incomplete; custom-track UI migration, adaptive geometry sampling, swept collision detection/full vehicle colliders and live browser verification remain outstanding.
