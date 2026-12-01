@@ -328,3 +328,27 @@ The skidpad's legacy DRS interval spans fraction 0 through 1. Canonical migratio
 ### Banking and camber frame integration
 
 Canonical centreline camber now survives conversion into sampled runtime points. The shared parallel-transport frame applies the combined banking/camber cross-slope around the local tangent; road rendering, tyre-contact normals, surface elevation and track-local queries all consume that same frame. The independent pit-lane query frame and pit-lane mesh apply the same combined tilt. Road crown/compound cross-section profiles remain a separate unimplemented feature; this change does not claim surveyed cross-section accuracy.
+
+
+## Stage 5 CI validation outcome
+
+**Validated commit:** `dba89ec42a8dee9183d5a245fcce6228674f7548`  
+**GitHub Actions run:** https://github.com/AarnavB/sector3/actions/runs/46584334422  
+**Result:** `success` (2026-12-01)
+
+The workflow completed all steps successfully:
+
+- `npm ci`
+- `npm run typecheck`
+- `npm run test:physics` — including `test:track`, rigid-body, wheel/suspension, 240 Hz physics verification and aero regression tests
+- `npm run test:graphics`
+- `npm run test:audio`
+- `npm run build`
+
+The 240 Hz verification output also reported track sample integrity for all 29 circuit/test layouts. These are automated unit/integration checks, not proof of surveyed real-world geometry or live browser-driving fidelity.
+
+**Not performed:** live browser driving through every circuit, kerb traversal in the rendered app, real barrier crash scenarios, pit-lane entry/exit driving, repeated browser track switching/disposal, and visual verification of HUD/map positions. This GitHub connector workflow does not provide a live browser session.
+
+**Deployment status:** the separate Vercel status check reports `failure` with a `build-rate-limit` target. The GitHub Actions production build passed; no successful Vercel deployment is claimed. Dependency installation also reported one critical-severity npm audit finding; it was not investigated or remediated in this Stage 5 pass.
+
+The implementation remains a partial Stage 5 migration. All 28 named real-world circuits remain provisional compact reconstructions; the skidpad is synthetic. Canonical obstacle records, connected pit connectors and pit boxes, per-region wet surface data, adaptive geometry sampling, full vehicle collision shapes/CCD, and browser verification remain incomplete.
