@@ -32,12 +32,13 @@ interface MainSelectorProps {
 const TrackSilhouette: React.FC<{ track: TrackSpec; active: boolean }> = ({ track, active }) => {
   const path = useMemo(() => {
     const pts = track.sampledPoints ?? [];
+    const pitPoints = track.canonicalLayout?.pitLane?.centreline ?? [];
     if (pts.length < 4 || track.id === 'skidpad') return null;
     let minX = Infinity,
       maxX = -Infinity,
       minZ = Infinity,
       maxZ = -Infinity;
-    for (const p of pts) {
+    for (const p of [...pts, ...pitPoints]) {
       if (p.x < minX) minX = p.x;
       if (p.x > maxX) maxX = p.x;
       if (p.z < minZ) minZ = p.z;
@@ -68,7 +69,13 @@ const TrackSilhouette: React.FC<{ track: TrackSpec; active: boolean }> = ({ trac
         return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(' ') + ' Z';
-    return { roadOutline, centreline };
+    const pitLanePath = pitPoints.length > 1
+      ? pitPoints.map((point, idx) => {
+          const [x, y] = toSvg(point.x, point.z);
+          return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+        }).join(' ')
+      : null;
+    return { roadOutline, centreline, pitLanePath };
   }, [track]);
 
   return (
@@ -89,6 +96,16 @@ const TrackSilhouette: React.FC<{ track: TrackSpec; active: boolean }> = ({ trac
             strokeWidth="0.8"
             strokeDasharray="1.5 1.5"
           />
+          {path.pitLanePath && (
+            <path
+              d={path.pitLanePath}
+              fill="none"
+              stroke="#f59e0b"
+              strokeWidth="1.1"
+              strokeDasharray="2 1.5"
+              strokeLinecap="round"
+            />
+          )}
         </>
       ) : (
         <circle cx="40" cy="30" r="18" fill="none" stroke="#00D2BE" strokeWidth="2" strokeDasharray="4 2" />
