@@ -83,7 +83,8 @@ function vec(value?: Vector3): Vector3 {
     return { x: 0, y: 0, z: 0 };
   }
   const speed = Math.hypot(value.x, value.y, value.z);
-  if (!Number.isFinite(speed) || speed <= MAX_RELATIVE_AIR_SPEED_MPS) return value;
+  if (!Number.isFinite(speed)) return { x: 0, y: 0, z: 0 };
+  if (speed <= MAX_RELATIVE_AIR_SPEED_MPS) return value;
   const scale = MAX_RELATIVE_AIR_SPEED_MPS / speed;
   return { x: value.x * scale, y: value.y * scale, z: value.z * scale };
 }
