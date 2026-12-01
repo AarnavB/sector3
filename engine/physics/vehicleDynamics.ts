@@ -1,4 +1,6 @@
 import {
+  AeroEnvironment,
+  AeroTelemetry,
   AssistSettings,
   CarPhysicsSnapshot,
   CarSetup,
@@ -10,7 +12,8 @@ import {
   TrackSpec,
   WeatherCondition,
 } from '../types';
-import { evaluateAerodynamics } from './aero';
+import { createEmptyAeroTelemetry, DEFAULT_AERO_ENVIRONMENT, evaluateAerodynamics } from './aero';
+import { evaluateWakeInfluence } from './aeroWake';
 import { createTireRelaxationState, evaluatePacejkaTire, stepTireRelaxation, stepTireThermalsAndWear, TIRE_COMPOUNDS, TireRelaxationState } from './pacejka';
 import { stepPowertrain } from './powertrain';
 import { computeAckermannSteerAngles, evaluateCornerSuspension } from './suspension';
@@ -29,6 +32,19 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+function sanitizeAeroEnvironment(environment?: AeroEnvironment): AeroEnvironment {
+  const density = environment?.airDensityKgM3;
+  const wind = environment?.windVelocityWorldMps;
+  return {
+    airDensityKgM3: clamp(Number.isFinite(density) ? density as number : DEFAULT_AERO_ENVIRONMENT.airDensityKgM3, 0.3, 2.0),
+    windVelocityWorldMps: [
+      Number.isFinite(wind?.[0]) ? wind![0] : 0,
+      Number.isFinite(wind?.[1]) ? wind![1] : 0,
+      Number.isFinite(wind?.[2]) ? wind![2] : 0,
+    ],
+  };
+}
+
 /**
  * Pure TypeScript 240Hz deterministic vehicle dynamics engine.
  * Can execute inside a Web Worker or directly in Node for physics verification.
@@ -40,6 +56,8 @@ export class VehicleDynamicsEngine {
   public weather: WeatherCondition;
   public sessionMode: SessionMode;
   public assists: AssistSettings;
+  private aeroEnvironment: AeroEnvironment = { ...DEFAULT_AERO_ENVIRONMENT };
+  private aeroTelemetry: AeroTelemetry = createEmptyAeroTelemetry();
 
   // Authoritative 6-DOF chassis state. Position/linear velocity are world-space;
   // angular velocity and inertia are body-space (local +X left, +Y up, +Z forward).
@@ -87,6 +105,7 @@ export class VehicleDynamicsEngine {
   private ersBatteryMj = 4.0;
   private drsActive = false;
   private activeAeroXMode = false;
+  private activeAeroDeployment = 0;
   private pitLimiterActive = false;
   private smoothedSteer = 0;
   private prevDrsToggle = false;
@@ -133,6 +152,7 @@ export class VehicleDynamicsEngine {
     this.carSpec = carSpec;
     this.setup = { ...carSpec.defaultSetup };
     this.track = new TrackSpatialIndex(trackSpec);
+    this.aeroEnvironment = sanitizeAeroEnvironment(trackSpec.aeroEnvironment);
     this.weather = weather;
     this.sessionMode = sessionMode;
     this.assists = assists ?? {
@@ -165,6 +185,7 @@ export class VehicleDynamicsEngine {
 
   public setTrack(trackSpec: TrackSpec, mode: SessionMode): void {
     this.track = new TrackSpatialIndex(trackSpec);
+    this.aeroEnvironment = sanitizeAeroEnvironment(trackSpec.aeroEnvironment);
     this.sessionMode = mode;
     this.bestLapTimeS = null;
     this.bestSectorTimesS = [null, null, null];
@@ -174,6 +195,10 @@ export class VehicleDynamicsEngine {
 
   public setWeather(weather: WeatherCondition): void {
     this.weather = weather;
+  }
+
+  public setAeroEnvironment(environment: AeroEnvironment): void {
+    this.aeroEnvironment = sanitizeAeroEnvironment(environment);
   }
 
   public setAssists(assists: AssistSettings): void {
@@ -249,6 +274,8 @@ export class VehicleDynamicsEngine {
     this.ersBatteryMj = this.carSpec.powertrain.hybrid.batteryCapacityMj;
     this.drsActive = false;
     this.activeAeroXMode = false;
+    this.activeAeroDeployment = 0;
+    this.aeroTelemetry = createEmptyAeroTelemetry();
     this.pitLimiterActive = false;
     this.smoothedSteer = 0;
 
@@ -325,23 +352,32 @@ export class VehicleDynamicsEngine {
     this.trackSampleHint = cgQuery.sampleIndex;
     const frac = cgQuery.point.frac;
 
-    // Update Traffic AI cars & check slipstream/dirty air
-    let slipstreamFactor = 0;
-    let dirtyAirFactor = 0;
+    // Wake calculation uses the authoritative chassis heading and track-relative
+    // positions of AI cars. Influence combines continuously, with no proximity gate.
+    const bodyToWorld = this.rigidBody.orientationBodyToWorld;
+    const playerForwardWorld = rotateVector(bodyToWorld, { x: 0, y: 0, z: 1 });
+    let wakeIntensity = 0;
+    let wakeFrontLoadLoss = 0;
+    let wakeRearLoadLoss = 0;
+    let wakeFloorLoadLoss = 0;
+    let wakeDragReduction = 0;
     const trafficOutput: CarPhysicsSnapshot['trafficCars'] = [];
     if (this.traffic.length > 0 && this.track.samples.length > 4) {
       const n = this.track.samples.length;
       const stepM = this.track.totalLengthM / n;
       for (const ai of this.traffic) {
+        const oldIdx = Math.floor((ai.s % this.track.totalLengthM) / stepM) % n;
+        const oldPoint = this.track.samples[oldIdx];
+        const aiSpeed = Math.max(0, oldPoint.targetSpeedMps * ai.speedOffset);
+        ai.s = (ai.s + aiSpeed * dt) % this.track.totalLengthM;
         const idx = Math.floor((ai.s % this.track.totalLengthM) / stepM) % n;
         const tp = this.track.samples[idx];
-        const aiSpeed = Math.max(22, tp.targetSpeedMps * ai.speedOffset);
-        ai.s = (ai.s + aiSpeed * dt) % this.track.totalLengthM;
 
         const posX = tp.x + tp.nx * ai.latOffset;
         const posY = tp.y;
         const posZ = tp.z + tp.nz * ai.latOffset;
-        const aiYaw = Math.atan2(tp.tx, tp.tz);
+        const aiForward = normalize({ x: tp.tx, y: tp.ty, z: tp.tz });
+        const aiYaw = Math.atan2(aiForward.x, aiForward.z);
         const halfY = aiYaw * 0.5;
         trafficOutput.push({
           id: ai.id,
@@ -352,20 +388,25 @@ export class VehicleDynamicsEngine {
           color: ai.color,
         });
 
-        // Gap along track ahead of player
         let gapM = ai.s - cgQuery.point.s;
         if (gapM < -this.track.totalLengthM * 0.5) gapM += this.track.totalLengthM;
         if (gapM > this.track.totalLengthM * 0.5) gapM -= this.track.totalLengthM;
-        if (gapM > 3 && gapM < 85) {
-          const latGap = Math.abs(ai.latOffset - cgQuery.lateralOffsetM);
-          if (latGap < 3.6) {
-            const prox = clamp(1 - (gapM - 4) / 80, 0, 1) * clamp(1 - latGap / 3.6, 0, 1);
-            slipstreamFactor = Math.max(slipstreamFactor, prox);
-            dirtyAirFactor = Math.max(dirtyAirFactor, prox * 0.95);
-          }
-        }
+        const alignment = clamp(dot(playerForwardWorld, aiForward), 0, 1);
+        const wakeSample = evaluateWakeInfluence({
+          longitudinalGapM: gapM,
+          lateralOffsetM: ai.latOffset - cgQuery.lateralOffsetM,
+          headingAlignment: alignment,
+        });
+        const combine = (a: number, b: number): number => 1 - (1 - a) * (1 - b);
+        wakeIntensity = combine(wakeIntensity, wakeSample.intensity);
+        wakeFrontLoadLoss = combine(wakeFrontLoadLoss, wakeSample.frontLoadLoss);
+        wakeRearLoadLoss = combine(wakeRearLoadLoss, wakeSample.rearLoadLoss);
+        wakeFloorLoadLoss = combine(wakeFloorLoadLoss, wakeSample.floorLoadLoss);
+        wakeDragReduction = combine(wakeDragReduction, wakeSample.dragReduction);
       }
     }
+    const dirtyAirFactor = wakeIntensity;
+    const slipstreamFactor = wakeDragReduction;
 
     // DRS / Active Aero availability & toggles
     let drsAvailable = false;
@@ -409,7 +450,6 @@ export class VehicleDynamicsEngine {
     this.prevDrsToggle = inputs.drsToggle;
 
     // Body-frame velocity from the full body-to-world attitude quaternion.
-    const bodyToWorld = this.rigidBody.orientationBodyToWorld;
     const bodyVelocity = inverseRotateVector(bodyToWorld, this.rigidBody.velocityWorld);
     const angularVelocityBody = this.rigidBody.angularVelocityBody;
     const vLong = bodyVelocity.z;
@@ -605,21 +645,48 @@ export class VehicleDynamicsEngine {
     const avgFrontRH = 0.5 * (rideHeightsMm[0] + rideHeightsMm[1]);
     const avgRearRH = 0.5 * (rideHeightsMm[2] + rideHeightsMm[3]);
 
-    // Evaluate Aerodynamics
+    // Atmospheric state is physical session input, not a visual weather effect.
+    const wind = this.aeroEnvironment.windVelocityWorldMps;
+    const relativeAirVelocityWorld = subtract(this.rigidBody.velocityWorld, {
+      x: wind[0], y: wind[1], z: wind[2],
+    });
+    const relativeAirVelocityBody = inverseRotateVector(bodyToWorld, relativeAirVelocityWorld);
+
+    const activeAeroTarget = this.drsActive || this.activeAeroXMode ? 1 : 0;
+    const deploymentAlpha = 1 - Math.exp(-dt / 0.08);
+    this.activeAeroDeployment += (activeAeroTarget - this.activeAeroDeployment) * deploymentAlpha;
+
+    // Evaluate component aero using per-corner ride heights, relative airflow and wake state.
     const aero = evaluateAerodynamics({
       spec: this.carSpec.aero,
       setup: this.setup,
-      speedMps: Math.hypot(bodyVelocity.x, bodyVelocity.y, bodyVelocity.z),
+      relativeAirVelocityBodyMps: relativeAirVelocityBody,
+      airDensityKgM3: this.aeroEnvironment.airDensityKgM3,
       frontRideHeightMm: avgFrontRH,
       rearRideHeightMm: avgRearRH,
+      frontRideHeightLeftMm: rideHeightsMm[0],
+      frontRideHeightRightMm: rideHeightsMm[1],
+      rearRideHeightLeftMm: rideHeightsMm[2],
+      rearRideHeightRightMm: rideHeightsMm[3],
       pitchRad: this.pitch,
       rollRad: this.roll,
       throttle: clamp(inputs.throttle, 0, 1),
       drsActive: this.drsActive,
       activeAeroXMode: this.activeAeroXMode,
-      slipstreamFactor,
-      dirtyAirFactor,
+      drsDeployment: this.drsActive ? this.activeAeroDeployment : 0,
+      activeAeroDeployment: this.activeAeroXMode ? this.activeAeroDeployment : 0,
+      wake: {
+        intensity: wakeIntensity,
+        frontLoadLoss: wakeFrontLoadLoss,
+        rearLoadLoss: wakeRearLoadLoss,
+        floorLoadLoss: wakeFloorLoadLoss,
+        dragReduction: wakeDragReduction,
+      },
+      wheelbaseM: ch.wheelbaseM,
+      frontAxleZ,
+      rearAxleZ,
     });
+    this.aeroTelemetry = aero;
 
     if (aero.floorBottoming) anyBottoming = true;
 
@@ -871,37 +938,52 @@ export class VehicleDynamicsEngine {
       this.tireWear[i] = therm.wearPct;
     }
 
-    // Drag opposes the body-relative airflow vector.
-    const airspeed = Math.hypot(bodyVelocity.x, bodyVelocity.y, bodyVelocity.z);
-    if (airspeed > 1e-6 && aero.dragN > 0) {
+    // Apply every aerodynamic component at its configured body-frame centre of
+    // pressure. The existing accumulator adds each corresponding r × F moment.
+    if (aero.relativeAirSpeedMps > 1e-6) {
       addBodyForce(
         forceAccumulator,
-        scale(bodyVelocity, -aero.dragN / airspeed)
+        { x: aero.dragForceBodyN[0], y: aero.dragForceBodyN[1], z: aero.dragForceBodyN[2] },
+        { x: aero.dragCenterBodyM[0], y: aero.dragCenterBodyM[1], z: aero.dragCenterBodyM[2] }
       );
     }
-
-    // Apply front/rear downforce at their axle centres. Pitch/roll moments
-    // emerge from the accumulated force application points, not correction terms.
-    addWorldForceAtBodyPoint(
-      forceAccumulator,
-      bodyToWorld,
-      { x: 0, y: -aero.downforceFrontN, z: 0 },
-      { x: 0, y: 0, z: frontAxleZ }
-    );
-    addWorldForceAtBodyPoint(
-      forceAccumulator,
-      bodyToWorld,
-      { x: 0, y: -aero.downforceRearN, z: 0 },
-      { x: 0, y: 0, z: -rearAxleZ }
-    );
-    if (aero.porpoisingForceN > 0) {
-      addWorldForceAtBodyPoint(
+    if (Math.abs(aero.sideForceN) > 1e-9) {
+      addBodyForce(
         forceAccumulator,
-        bodyToWorld,
-        { x: 0, y: aero.porpoisingForceN, z: 0 },
-        { x: 0, y: 0, z: 0 }
+        { x: aero.sideForceN, y: 0, z: 0 },
+        { x: aero.sideForceCenterBodyM[0], y: aero.sideForceCenterBodyM[1], z: aero.sideForceCenterBodyM[2] }
       );
     }
+    addBodyForce(
+      forceAccumulator,
+      { x: 0, y: -aero.frontWingDownforceN, z: 0 },
+      { x: aero.frontWingCenterBodyM[0], y: aero.frontWingCenterBodyM[1], z: aero.frontWingCenterBodyM[2] }
+    );
+    addBodyForce(
+      forceAccumulator,
+      { x: 0, y: -aero.rearWingDownforceN, z: 0 },
+      { x: aero.rearWingCenterBodyM[0], y: aero.rearWingCenterBodyM[1], z: aero.rearWingCenterBodyM[2] }
+    );
+    addBodyForce(
+      forceAccumulator,
+      { x: 0, y: -aero.bodyFrontDownforceN, z: 0 },
+      { x: aero.bodyFrontCenterBodyM[0], y: aero.bodyFrontCenterBodyM[1], z: aero.bodyFrontCenterBodyM[2] }
+    );
+    addBodyForce(
+      forceAccumulator,
+      { x: 0, y: -aero.bodyRearDownforceN, z: 0 },
+      { x: aero.bodyRearCenterBodyM[0], y: aero.bodyRearCenterBodyM[1], z: aero.bodyRearCenterBodyM[2] }
+    );
+    addBodyForce(
+      forceAccumulator,
+      { x: 0, y: -aero.floorFrontDownforceN, z: 0 },
+      { x: aero.floorFrontCenterBodyM[0], y: aero.floorFrontCenterBodyM[1], z: aero.floorFrontCenterBodyM[2] }
+    );
+    addBodyForce(
+      forceAccumulator,
+      { x: 0, y: -aero.floorRearDownforceN, z: 0 },
+      { x: aero.diffuserCenterBodyM[0], y: aero.diffuserCenterBodyM[1], z: aero.diffuserCenterBodyM[2] }
+    );
 
     integrateRigidBody(this.rigidBody, forceAccumulator, dt);
 
@@ -1066,8 +1148,8 @@ export class VehicleDynamicsEngine {
       aero.aeroBalanceFrontPct,
       aero.floorBottoming,
       clamp(aero.porpoisingForceN / 2500, 0, 1),
-      dirtyAirFactor,
-      slipstreamFactor * aero.dragN * 0.35,
+      aero.dirtyAirIntensity,
+      aero.wakeDragReductionN,
       cornerSurface,
       slipRatios,
       slipAnglesDeg,
@@ -1200,6 +1282,7 @@ export class VehicleDynamicsEngine {
       pitLimiterActive: this.pitLimiterActive,
       tcActive,
       absActive,
+      aero: this.aeroTelemetry,
       downforceN,
       dragN,
       aeroBalanceFrontPct,
