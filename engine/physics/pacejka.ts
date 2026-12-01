@@ -242,7 +242,12 @@ export function evaluatePacejkaTire(input: TireEvalInput): TireEvalOutput {
     input.surfaceFrictionCoefficient !== undefined && Number.isFinite(input.surfaceFrictionCoefficient)
       ? Math.max(0, input.surfaceFrictionCoefficient)
       : Infinity;
-  const muPeak = Math.max(0.05, Math.min(tyreMuPeak, materialMuCap));
+  // A calibrated material cap is authoritative, including very low or zero
+  // friction surfaces. The legacy 0.05 numerical floor applies only when no
+  // reference-calibrated material coefficient is supplied.
+  const muPeak = materialMuCap < Infinity
+    ? Math.min(Math.max(0, tyreMuPeak), materialMuCap)
+    : Math.max(0.05, tyreMuPeak);
 
   // Pacejka Magic Formula: y = D * sin(C * atan(B*x - E*(B*x - atan(B*x))))
   const kappa = clamp(input.slipRatio, -1.5, 1.5);
