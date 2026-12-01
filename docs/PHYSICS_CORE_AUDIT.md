@@ -354,3 +354,10 @@ No build, test suite or browser scenario has been executed by this GitHub-only w
 - Canonical source validation checks zero-length centreline segments and non-adjacent plan-view crossings. Grade-separated overpasses are permitted when interpolated crossing heights differ by at least 1.2 m.
 - The existing compact manual-reconstruction catalogue can contain control-polygon crossings (Jeddah was observed during CI). These now surface as explicit validation warnings for `manual-reconstruction` provenance so the provisional catalogue remains available. Equivalent same-grade crossings from custom-user or reference-backed sources are errors. This warning concerns the authored control polygon and is not a statement that the final Catmull-Rom road is proven self-intersection-free.
 - Canonical DRS zones carry `coversEntireLap` to distinguish the legacy 0-to-1 full-lap interval from an accidental zero-length interval at the closed-loop seam. Physics eligibility and HUD map rendering respect this flag.
+
+
+### Camber propagation follow-up
+
+- Fixed canonical `camberRad` being dropped at the sampler boundary. Sampled track points now retain camber, and the shared transported road frame applies banking plus camber around the local tangent.
+- The independent pit-lane contact frame and rendered pit-lane ribbon apply the same combined banking/camber, keeping wheel normals and visible surface aligned.
+- Added main-road and pit-lane camber regression assertions. No track-specific reference camber measurements are supplied; existing catalogue values remain provisional.
