@@ -202,7 +202,7 @@ export function validateCanonicalTrackLayout(
         // the defect visible as a warning until the geometry is replaced by
         // source-backed data. User-authored and reference-backed geometry must
         // not silently accept the same topology defect.
-        if (layout.provenance.method === 'manual-reconstruction') {
+        if (layout.provenance?.method === 'manual-reconstruction') {
           warnings.push(message + ' (provisional source geometry)');
         } else {
           errors.push(message);
