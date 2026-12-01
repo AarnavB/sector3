@@ -679,6 +679,10 @@ export class TrackSpatialIndex {
         surface = 'kerb';
         // Transitional flat kerb height; replace with authored cross-section profiles.
         kerbBumpHeightM = 0.025;
+      } else {
+        offTrack = true;
+        const runoff = lateralOffsetM < 0 ? point.runoffLeft : point.runoffRight;
+        surface = runoff === 'tarmac' ? 'asphalt' : runoff;
       }
     } else {
       offTrack = true;
