@@ -571,6 +571,10 @@ export interface TrackSamplePoint {
   /** Optional asymmetric cross-section widths; fall back to width / 2 for legacy tracks. */
   leftWidthM?: number;
   rightWidthM?: number;
+  roadSurfaceId?: string;
+  kerbSurfaceId?: string;
+  runoffLeftSurfaceId?: string;
+  runoffRightSurfaceId?: string;
   bankingRad: number;
   curvature: number;
   kerbLeft: boolean;
