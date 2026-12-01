@@ -905,7 +905,8 @@ export class TrackSpatialIndex {
     distanceAlongTrackM: number,
     halfWidthToleranceM = 0,
     previousY?: number,
-    currentY?: number
+    currentY?: number,
+    direction: 'forward' | 'reverse' | 'both' = 'forward'
   ): TrackLineCrossing | null {
     if (
       ![previousX, previousZ, currentX, currentZ, distanceAlongTrackM, halfWidthToleranceM].every(Number.isFinite) ||
@@ -938,10 +939,16 @@ export class TrackSpatialIndex {
       (endY - linePoint.y) * tangentY +
       (currentZ - linePoint.z) * tangentZ;
 
-    // Strictly forward only; a vehicle resting on the line cannot retrigger.
-    if (previousDistance >= -1e-6 || currentDistance < 0) return null;
+    // Directed crossing; a vehicle resting on the line cannot retrigger.
+    const crossesForward = previousDistance < -1e-6 && currentDistance >= -1e-6;
+    const crossesReverse = previousDistance > 1e-6 && currentDistance <= 1e-6;
+    if (
+      (direction === 'forward' && !crossesForward) ||
+      (direction === 'reverse' && !crossesReverse) ||
+      (direction === 'both' && !crossesForward && !crossesReverse)
+    ) return null;
     const denominator = currentDistance - previousDistance;
-    if (denominator <= 1e-9) return null;
+    if (Math.abs(denominator) <= 1e-9) return null;
     const stepFraction = Math.max(0, Math.min(1, -previousDistance / denominator));
 
     const crossingX = previousX + (currentX - previousX) * stepFraction;
@@ -982,6 +989,30 @@ export class TrackSpatialIndex {
       distanceAlongTrackM: wrappedDistance,
       lateralOffsetM,
     };
+  }
+
+  public crossedLine(
+    previousX: number,
+    previousZ: number,
+    currentX: number,
+    currentZ: number,
+    distanceAlongTrackM: number,
+    direction: 'forward' | 'reverse' | 'both' = 'forward',
+    previousY?: number,
+    currentY?: number,
+    halfWidthToleranceM = 0
+  ): TrackLineCrossing | null {
+    return this.crossedForwardLine(
+      previousX,
+      previousZ,
+      currentX,
+      currentZ,
+      distanceAlongTrackM,
+      halfWidthToleranceM,
+      previousY,
+      currentY,
+      direction
+    );
   }
 
   public closestCentreline(x: number, z: number, hintIndex?: number, worldY?: number): TrackQueryResult {
