@@ -257,3 +257,46 @@ The GitHub connector can read and commit source files but does not expose a loca
 - Surface lookup now marks a road edge without a configured kerb as off-track immediately outside the road edge; the runoff label determines the material instead of an implicit extra 1.35 m legal asphalt strip.
 - The line-crossing helper validates the crossing point's projected longitudinal neighbourhood to help disambiguate nearby track branches.
 - A standalone `npm run test:track` script now runs the spatial and collision suites; `npm run test:physics` calls that script before the existing rigid-body, wheel/suspension, verification and aero tests.
+
+
+---
+
+## Stage 5 continuation — canonical pit lane, surface calibration hooks and obstacle geometry
+
+**Updated:** 2026-12-01  
+**Status:** Source implementation increment committed; runtime tests and browser verification remain outstanding.
+
+### Pit lane
+
+The canonical `TrackPitLaneGeometry` now has a separate segment grid and closest-segment query. A query within its authored cross-section returns:
+
+- Pit-lane longitudinal distance and signed lateral offset.
+- Pit surface material ID and material definition.
+- Correct pit-lane ground elevation.
+- A dedicated physical contact frame (`surfacePoint`) so wheel suspension normals do not accidentally reuse the nearest main-track frame.
+
+The renderer builds a separate pit-lane ribbon from the same authored centreline, left/right widths, segment tangent, banking and 20 mm surface lift. This keeps the visible pit road aligned with the physical query representation. The powertrain now accepts the selected layout's `speedLimitKph` (falling back to the legacy track setting) instead of hardcoding 80 km/h.
+
+DRS eligibility, DRS detection, sector crossings and start/finish crossings are suppressed while the chassis query is inside the separate pit-lane surface.
+
+**Important limitation:** current source data has no actual entry/exit connector curves or pit-box coordinates. The `entryConnectorId`, `exitConnectorId` and `pitBoxIds` are references only. The separate road can be rendered and queried, but it is not yet a fully connected driveable pit route and does not yet support pit-box stops or a continuous main-track/pit-track progress mapping.
+
+### Calibrated surface-property integration
+
+The canonical surface definitions already distinguish calibrated from unvalidated coefficients. Only a material marked `reference-calibrated` can currently feed its dry friction cap and additional rolling-resistance coefficient into the Pacejka tyre evaluator. The cap is now authoritative even for very low/zero friction values; a legacy numerical minimum must not raise it.
+
+Existing catalogue materials remain `unvalidated`, so their coefficients do not alter handling. This is intentional: no reference material data or calibration has been supplied for these procedural circuits. Local water depth, drainage simulation, thermal response and detailed painted/aggregate surface regions are still not implemented.
+
+### Canonical obstacle collision and rendering
+
+The immutable obstacle index compiles canonical obstacle segments into vertical oriented boxes, builds a static X/Z grid, tests vehicle-body proxy overlap using a 3D separating-axis test, and passes contacts to the rigid-body normal/friction impulse solver. The renderer draws authored obstacle boxes from the same endpoints, thickness and height. Layouts with no authored obstacles retain the labelled legacy wall proxy/strip.
+
+The collision shape remains a simplified chassis OBB, not a complete vehicle convex hull. Wheel/wing contacts, deformable tyre/TECPRO response, swept continuous collision detection and robust multi-contact manifold solving remain outstanding.
+
+### Regression additions
+
+- Pit-lane geometry validation, surface classification, independent distance coordinate, ground height and dedicated contact-frame assertions were added to `trackSpatial.test.ts`.
+- The Pacejka surface suite now checks calibrated material caps including low and zero friction, wet material caps and rolling resistance.
+- These tests are wired through `npm run test:track` and `npm run test:physics`.
+
+**Execution status:** the added tests have not been executed in this session. The Vercel check for the current branch head reports a build-rate-limit failure from the deployment provider; this is a provider-side deployment limit, not a passing build or a compiler diagnostic. Local typecheck, physics/graphics/audio tests, production build and browser driving remain unverified.
