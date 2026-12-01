@@ -7,9 +7,14 @@ export interface AeroRideHeightMapSample {
 
 // Map definitions are vehicle configuration and are expected to be immutable after startup.
 const mapValidationCache = new WeakMap<AeroRideHeightMap, boolean>();
+const MAX_MAP_RIDE_HEIGHT_MM = 500;
+const MAX_MAP_EFFECTIVE_AREA_M2 = 25;
 
 function isStrictlyIncreasingFinite(axis: number[]): boolean {
-  if (axis.length < 2 || axis.some((value) => !Number.isFinite(value))) return false;
+  if (
+    axis.length < 2 ||
+    axis.some((value) => !Number.isFinite(value) || value < 0 || value > MAX_MAP_RIDE_HEIGHT_MM)
+  ) return false;
   for (let i = 1; i < axis.length; i++) {
     if (axis[i] <= axis[i - 1]) return false;
   }
@@ -27,7 +32,9 @@ export function validateAeroRideHeightMap(map: AeroRideHeightMap): boolean {
     isStrictlyIncreasingFinite(map.rearRideHeightMm);
   const validGrid = (grid: number[][]): boolean =>
     grid.length === frontCount &&
-    grid.every((row) => row.length === rearCount && row.every((value) => Number.isFinite(value) && value >= 0));
+    grid.every((row) => row.length === rearCount && row.every(
+      (value) => Number.isFinite(value) && value >= 0 && value <= MAX_MAP_EFFECTIVE_AREA_M2
+    ));
   const valid = validAxes && validGrid(map.frontDownforceAreaM2) && validGrid(map.rearDownforceAreaM2);
   mapValidationCache.set(map, valid);
   return valid;
