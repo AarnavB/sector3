@@ -146,8 +146,14 @@ function runAerodynamicsTests(): void {
   assert(mapped !== null, 'Valid ride-height map should interpolate');
   near(mapped!.frontDownforceAreaM2, 2.5, 1e-12, 'Bilinear front floor map interpolation');
   near(mapped!.rearDownforceAreaM2, 3.5, 1e-12, 'Bilinear rear floor map interpolation');
-  const edge = interpolateAeroRideHeightMap(map, -100, 500);
-  near(edge!.frontDownforceAreaM2, 4, 1e-12, 'Map edge clamps without extrapolation');
+  const lowerLowerEdge = interpolateAeroRideHeightMap(map, -100, -100);
+  near(lowerLowerEdge!.frontDownforceAreaM2, 1, 1e-12, 'Lower/lower map edge clamps without extrapolation');
+  const lowerUpperEdge = interpolateAeroRideHeightMap(map, -100, 500);
+  near(lowerUpperEdge!.frontDownforceAreaM2, 2, 1e-12, 'Lower front and upper rear map edges clamp independently');
+  const upperLowerEdge = interpolateAeroRideHeightMap(map, 500, -100);
+  near(upperLowerEdge!.frontDownforceAreaM2, 3, 1e-12, 'Upper front and lower rear map edges clamp independently');
+  const upperUpperEdge = interpolateAeroRideHeightMap(map, 500, 500);
+  near(upperUpperEdge!.frontDownforceAreaM2, 4, 1e-12, 'Upper/upper map edge clamps without extrapolation');
   assert(!validateAeroRideHeightMap({
     ...map,
     frontDownforceAreaM2: [[1], [2]],
