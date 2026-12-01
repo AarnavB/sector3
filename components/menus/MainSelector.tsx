@@ -44,27 +44,52 @@ const TrackSilhouette: React.FC<{ track: TrackSpec; active: boolean }> = ({ trac
       if (p.z > maxZ) maxZ = p.z;
     }
     const span = Math.max(maxX - minX, maxZ - minZ, 1);
-    return (
-      pts
-        .filter((_, i) => i % 5 === 0)
-        .map((p, idx) => {
-          const sx = 8 + ((p.x - minX) / span) * 64;
-          const sy = 8 + ((p.z - minZ) / span) * 44;
-          return `${idx === 0 ? 'M' : 'L'}${sx.toFixed(1)},${sy.toFixed(1)}`;
-        })
-        .join(' ') + ' Z'
-    );
+    const projected = pts.filter((_, i) => i % 5 === 0);
+    const toSvg = (x: number, z: number): [number, number] => [
+      8 + ((x - minX) / span) * 64,
+      8 + ((z - minZ) / span) * 44,
+    ];
+    const leftEdge = projected.map((p) => {
+      const width = p.leftWidthM ?? p.width * 0.5;
+      return toSvg(p.x - p.nx * width, p.z - p.nz * width);
+    });
+    const rightEdge = projected.map((p) => {
+      const width = p.rightWidthM ?? p.width * 0.5;
+      return toSvg(p.x + p.nx * width, p.z + p.nz * width);
+    }).reverse();
+    const roadOutline = [...leftEdge, ...rightEdge]
+      .map(([x, y], idx) =>
+        `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
+      )
+      .join(' ') + ' Z';
+    const centreline = projected
+      .map((p, idx) => {
+        const [x, y] = toSvg(p.x, p.z);
+        return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ') + ' Z';
+    return { roadOutline, centreline };
   }, [track]);
 
   return (
     <svg width="80" height="60" className="shrink-0">
       {path ? (
-        <path
-          d={path}
-          fill="none"
-          stroke={active ? '#00D2BE' : 'rgba(255,255,255,0.45)'}
-          strokeWidth="2.4"
-        />
+        <>
+          <path
+            d={path.roadOutline}
+            fill={active ? 'rgba(0,210,190,0.16)' : 'rgba(255,255,255,0.055)'}
+            stroke={active ? '#00D2BE' : 'rgba(255,255,255,0.4)'}
+            strokeWidth="1.1"
+            strokeLinejoin="round"
+          />
+          <path
+            d={path.centreline}
+            fill="none"
+            stroke={active ? '#00D2BE' : 'rgba(255,255,255,0.5)'}
+            strokeWidth="0.8"
+            strokeDasharray="1.5 1.5"
+          />
+        </>
       ) : (
         <circle cx="40" cy="30" r="18" fill="none" stroke="#00D2BE" strokeWidth="2" strokeDasharray="4 2" />
       )}
