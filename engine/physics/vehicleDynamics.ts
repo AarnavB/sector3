@@ -1032,7 +1032,17 @@ export class VehicleDynamicsEngine {
     // previous and current physics states, not a progress-fraction tolerance.
     const [s1Frac, s2Frac] = this.track.spec.sectorSplits;
     if (this.sessionMode !== 'skidpad') {
-      if (progressQuery.offTrack && !progressQuery.inPitLane) {
+      // Track-limit rule: invalidate only when all four wheel contact projections
+      // are beyond the legal road/kerb envelope. The chassis overhang alone is
+      // not a violation. This is a provisional all-four-tyres rule until explicit
+      // per-layout white-line/kerb boundary definitions are authored.
+      let outsideTyres = 0;
+      for (let wheel = 0; wheel < 4; wheel++) {
+        const contact = cornerContactPositions[wheel];
+        const wheelQuery = this.track.query(contact.x, contact.z, this.trackSampleHint);
+        if (wheelQuery.offTrack && !wheelQuery.inPitLane) outsideTyres++;
+      }
+      if (outsideTyres === 4) {
         this.lapValid = false;
       }
 
