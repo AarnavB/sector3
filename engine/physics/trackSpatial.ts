@@ -314,6 +314,13 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
   return samples;
 }
 
+export interface TrackLineCrossing {
+  /** Fraction of the previous-to-current physics step at which the line was crossed. */
+  stepFraction: number;
+  distanceAlongTrackM: number;
+  lateralOffsetM: number;
+}
+
 export interface TrackQueryResult {
   sampleIndex: number;
   segmentIndex: number;
@@ -694,6 +701,65 @@ export class TrackSpatialIndex {
       offTrack,
       inPitLane,
       kerbBumpHeightM,
+    };
+  }
+
+  /**
+   * Detects a forward crossing of a transverse line at longitudinal distance s.
+   * The crossing point must lie inside the authored road width (plus optional
+   * tolerance). Reverse crossings and crossings outside the road are rejected.
+   */
+  public crossedForwardLine(
+    previousX: number,
+    previousZ: number,
+    currentX: number,
+    currentZ: number,
+    distanceAlongTrackM: number,
+    halfWidthToleranceM = 0
+  ): TrackLineCrossing | null {
+    if (
+      ![previousX, previousZ, currentX, currentZ, distanceAlongTrackM, halfWidthToleranceM].every(Number.isFinite) ||
+      halfWidthToleranceM < 0 ||
+      this.totalLengthM <= 0
+    ) {
+      return null;
+    }
+
+    const linePoint = this.positionAtS(distanceAlongTrackM);
+    const tangentLength = Math.hypot(linePoint.tx, linePoint.tz);
+    if (tangentLength < 1e-8) return null;
+    const tangentX = linePoint.tx / tangentLength;
+    const tangentZ = linePoint.tz / tangentLength;
+
+    const previousDistance =
+      (previousX - linePoint.x) * tangentX +
+      (previousZ - linePoint.z) * tangentZ;
+    const currentDistance =
+      (currentX - linePoint.x) * tangentX +
+      (currentZ - linePoint.z) * tangentZ;
+
+    // Strictly forward only; a vehicle resting on the line cannot retrigger.
+    if (previousDistance >= -1e-6 || currentDistance < 0) return null;
+    const denominator = currentDistance - previousDistance;
+    if (denominator <= 1e-9) return null;
+    const stepFraction = Math.max(0, Math.min(1, -previousDistance / denominator));
+
+    const crossingX = previousX + (currentX - previousX) * stepFraction;
+    const crossingZ = previousZ + (currentZ - previousZ) * stepFraction;
+    const offsetX = crossingX - linePoint.x;
+    const offsetZ = crossingZ - linePoint.z;
+    const lateralLengthSq = linePoint.nx * linePoint.nx + linePoint.nz * linePoint.nz;
+    const lateralOffsetM = lateralLengthSq > 1e-8
+      ? (offsetX * linePoint.nx + offsetZ * linePoint.nz) / lateralLengthSq
+      : 0;
+    const roadHalfWidth = linePoint.width * 0.5 + halfWidthToleranceM;
+    if (Math.abs(lateralOffsetM) > roadHalfWidth) return null;
+
+    const wrappedDistance = ((distanceAlongTrackM % this.totalLengthM) + this.totalLengthM) % this.totalLengthM;
+    return {
+      stepFraction,
+      distanceAlongTrackM: wrappedDistance,
+      lateralOffsetM,
     };
   }
 
