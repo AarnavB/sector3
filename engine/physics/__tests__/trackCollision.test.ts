@@ -1,6 +1,7 @@
 import { createRigidBodyState, resolveStaticContact } from '../rigidBody';
 import { quaternionFromAxisAngle } from '../quaternion';
-import { resolveTracksideBarrierProxyContact } from '../trackCollision';
+import { CanonicalTrackObstacleIndex, resolveTracksideBarrierProxyContact } from '../trackCollision';
+import type { CanonicalTrackLayout } from '../../types';
 import type { TrackQueryResult } from '../trackSpatial';
 
 function assert(condition: boolean, message: string): void {
@@ -129,6 +130,84 @@ function runTrackCollisionTests(): void {
     impulseBody.angularVelocityBody.y,
     impulseBody.angularVelocityBody.z
   ) > 0, 'generic point impulse applies angular impulse r cross J');
+
+  const canonicalLayout: CanonicalTrackLayout = {
+    schemaVersion: 1,
+    layoutId: 'obstacle-collision-test',
+    revision: 1,
+    units: 'metres-radians-seconds',
+    coordinateSystem: 'right-handed-world-y-up',
+    provenance: {
+      method: 'synthetic-test',
+      confidence: 'synthetic',
+      sourceName: 'Obstacle collision test fixture',
+      notes: 'Synthetic wall fixture used only for deterministic collision testing.',
+    },
+    centreline: [],
+    surfaceMaterials: [],
+    kerbProfiles: [],
+    boundaries: [],
+    obstacles: [{
+      id: 'test-concrete-wall',
+      kind: 'concrete-wall',
+      start: { x: 0, y: 0, z: -10 },
+      end: { x: 0, y: 0, z: 10 },
+      heightM: 1.2,
+      thicknessM: 0.5,
+      restitution: 0.04,
+      friction: 0.65,
+      deformable: false,
+      source: 'manual-reconstruction',
+    }],
+    pitLane: null,
+    startFinish: {
+      id: 'test-start-finish',
+      kind: 'start-finish',
+      distanceFraction: 0,
+      crossingDirection: 'forward',
+    },
+    sectors: [],
+    drsZones: [],
+    gridSlots: [],
+  };
+  const obstacleIndex = new CanonicalTrackObstacleIndex(canonicalLayout);
+  assert(obstacleIndex.obstacleCount === 1, 'canonical obstacle index compiles authored wall segments');
+
+  const canonicalHit = createRigidBodyState(
+    1000,
+    { x: 1200, y: 1800, z: 2200 },
+    { x: 1.15, y: 0.6, z: 0 }
+  );
+  canonicalHit.velocityWorld = { x: -8, y: 0, z: 4 };
+  const canonicalEnergyBefore = kineticEnergy(canonicalHit);
+  const canonicalContacts = obstacleIndex.resolveContacts(canonicalHit, {
+    vehicleHalfWidthM: 0.98,
+    vehicleHalfHeightM: 0.58,
+    vehicleHalfLengthM: 2.8,
+  });
+  assert(canonicalContacts.length === 1, '3D OBB collision detects an authored wall segment');
+  assert(canonicalContacts[0].obstacleId === 'test-concrete-wall', 'contact retains the canonical obstacle id');
+  assert(canonicalContacts[0].contact.normalImpulseNs > 0, 'authored obstacle applies an approaching normal impulse');
+  assert(canonicalHit.velocityWorld.x > -8, 'authored wall reduces velocity into the obstacle');
+  assert(canonicalHit.velocityWorld.z < 4, 'authored wall friction reduces tangential velocity');
+  assert(kineticEnergy(canonicalHit) <= canonicalEnergyBefore * 1.001,
+    'canonical obstacle collision does not create kinetic energy at low restitution');
+
+  const clearCanonicalBody = createRigidBodyState(
+    1000,
+    { x: 1200, y: 1800, z: 2200 },
+    { x: 8, y: 0.6, z: 0 }
+  );
+  assert(obstacleIndex.resolveContacts(clearCanonicalBody).length === 0,
+    'broadphase does not report obstacles outside the vehicle neighbourhood');
+
+  const highBody = createRigidBodyState(
+    1000,
+    { x: 1200, y: 1800, z: 2200 },
+    { x: 1.15, y: 2.2, z: 0 }
+  );
+  assert(obstacleIndex.resolveContacts(highBody).length === 0,
+    'vertical SAT prevents collision with a wall when the vehicle clears its top');
 
   console.log('✓ shared barrier envelope, normal/friction impulses, angular response, energy and bounded correction');
   console.log('=== Track collision tests PASSED ===');
