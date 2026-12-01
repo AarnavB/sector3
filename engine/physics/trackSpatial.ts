@@ -759,6 +759,17 @@ export class TrackSpatialIndex {
     if (Math.abs(lateralOffsetM) > roadHalfWidth) return null;
 
     const wrappedDistance = ((distanceAlongTrackM % this.totalLengthM) + this.totalLengthM) % this.totalLengthM;
+    // Reject a geometrically coincident pass on a different branch of a
+    // self-crossing circuit. The crossing point must also project to the
+    // expected longitudinal neighbourhood on the indexed centreline.
+    const expectedSample = Math.floor((wrappedDistance / this.totalLengthM) * this.samples.length) % this.samples.length;
+    const crossingQuery = this.query(crossingX, crossingZ, expectedSample);
+    let longitudinalError = crossingQuery.distanceAlongTrackM - wrappedDistance;
+    if (longitudinalError > this.totalLengthM * 0.5) longitudinalError -= this.totalLengthM;
+    if (longitudinalError < -this.totalLengthM * 0.5) longitudinalError += this.totalLengthM;
+    const longitudinalTolerance = Math.max(2, roadHalfWidth * 1.5);
+    if (Math.abs(longitudinalError) > longitudinalTolerance) return null;
+
     return {
       stepFraction,
       distanceAlongTrackM: wrappedDistance,
