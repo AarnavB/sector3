@@ -248,6 +248,25 @@ function runAerodynamicsTests(): void {
     'Snapshot aerodynamic moments must remain finite');
 
   // A no-wake evaluator run is deterministic for identical fixed-step inputs.
+  const sanitized = evaluateAerodynamics(aeroInput({
+    relativeAirVelocityBodyMps: { x: Number.NaN, y: Number.POSITIVE_INFINITY, z: 90 },
+    airDensityKgM3: Number.NaN,
+    frontRideHeightMm: Number.NaN,
+    rearRideHeightMm: Number.NaN,
+    frontRideHeightLeftMm: Number.NaN,
+    rearRideHeightRightMm: Number.NaN,
+    setup: { ...setup, frontWingAngle: Number.NaN },
+  }));
+  assert([
+    sanitized.dynamicPressurePa,
+    sanitized.totalDownforceN,
+    sanitized.dragN,
+    sanitized.aeroBalanceFrontPct,
+    sanitized.pitchMomentNm,
+    sanitized.rollMomentNm,
+    sanitized.yawMomentNm,
+  ].every(Number.isFinite), 'Non-finite setup/environment input must be safely bounded');
+
   const repeatedA = evaluateAerodynamics(aeroInput());
   const repeatedB = evaluateAerodynamics(aeroInput());
   near(repeatedA.dragN, repeatedB.dragN, 0, 'Deterministic aerodynamic output');
