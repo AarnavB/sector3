@@ -405,7 +405,6 @@ export class VehicleDynamicsEngine {
         wakeDragReduction = combine(wakeDragReduction, wakeSample.dragReduction);
       }
     }
-    const slipstreamFactor = wakeDragReduction;
 
     // DRS / Active Aero availability & toggles
     let drsAvailable = false;
@@ -417,7 +416,7 @@ export class VehicleDynamicsEngine {
           : frac >= dz.zoneStartFrac || frac <= dz.zoneEndFrac;
       if (inZone) {
         inActiveAeroZone = true;
-        if (this.sessionMode !== 'traffic' || this.drsDetectionPassed || slipstreamFactor > 0.1) {
+        if (this.sessionMode !== 'traffic' || this.drsDetectionPassed || wakeIntensity > 0.1) {
           drsAvailable = true;
         }
       }
