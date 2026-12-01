@@ -81,7 +81,7 @@ function runTrackSpatialTests(): void {
   near(upperBranch.point.y, 20, 1e-6, '3D query selects the upper overpass branch');
   assert(lowerBranch.segmentIndex !== upperBranch.segmentIndex,
     'world elevation disambiguates coincident X/Z track branches');
-  const elevatedLateral = crossingIndex.query(0, 20, undefined, 20);
+  const elevatedLateral = crossingIndex.query(0, 0, undefined, 20);
   near(elevatedLateral.lateralOffsetM, 0, 1e-6,
     '3D lateral offset is measured in the complete track-normal frame');
   const elevatedOffset = crossingIndex.query(0, -2, undefined, 20);
