@@ -507,6 +507,7 @@ export class TrackSpatialIndex {
   private readonly isSkidpad: boolean;
   private readonly cellSizeM = 64;
   private readonly segmentCells = new Map<string, number[]>();
+  private readonly surfaceMaterialsById = new Map<string, TrackSurfaceDefinition>();
   private readonly visitedSegments: Uint32Array;
   private queryStamp = 0;
   private minCellX = 0;
@@ -516,6 +517,9 @@ export class TrackSpatialIndex {
 
   constructor(spec: TrackSpec) {
     this.spec = spec;
+    for (const material of spec.canonicalLayout?.surfaceMaterials ?? []) {
+      this.surfaceMaterialsById.set(material.id, material);
+    }
     this.isSkidpad = spec.id === 'skidpad';
     this.samples =
       spec.sampledPoints && spec.sampledPoints.length > 0
@@ -635,8 +639,8 @@ export class TrackSpatialIndex {
         lateralOffsetM: Math.hypot(x, z),
         groundY: 0,
         surface: 'asphalt',
-        surfaceMaterialId: this.spec.canonicalLayout?.surfaceMaterials.find((material) => material.type === 'asphalt')?.id,
-        surfaceMaterial: this.spec.canonicalLayout?.surfaceMaterials.find((material) => material.type === 'asphalt') ?? null,
+        surfaceMaterialId: point.roadSurfaceId ?? 'asphalt-default',
+        surfaceMaterial: this.surfaceMaterialsById.get(point.roadSurfaceId ?? 'asphalt-default') ?? null,
         offTrack: false,
         inPitLane: false,
         kerbBumpHeightM: 0,
@@ -828,9 +832,18 @@ export class TrackSpatialIndex {
       groundY = point.y + roadLateral * point.ny + 0.02;
     }
 
-    const surfaceMaterial = this.spec.canonicalLayout?.surfaceMaterials.find(
-      (material) => material.type === surface
-    ) ?? null;
+    const runoffSurfaceId = lateralOffsetM < 0
+      ? point.runoffLeftSurfaceId
+      : point.runoffRightSurfaceId;
+    const surfaceMaterialId =
+      surface === 'pit' ? 'pit-default' :
+      surface === 'kerb' ? point.kerbSurfaceId ?? 'kerb-default' :
+      offTrack ? runoffSurfaceId ?? surface :
+      point.roadSurfaceId ?? 'asphalt-default';
+    const surfaceMaterial =
+      this.surfaceMaterialsById.get(surfaceMaterialId) ??
+      [...this.surfaceMaterialsById.values()].find((material) => material.type === surface) ??
+      null;
 
     return {
       sampleIndex,
@@ -840,7 +853,7 @@ export class TrackSpatialIndex {
       lateralOffsetM,
       groundY,
       surface,
-      surfaceMaterialId: surfaceMaterial?.id ?? surface,
+      surfaceMaterialId,
       surfaceMaterial,
       offTrack,
       inPitLane,
