@@ -1,0 +1,198 @@
+# SECTOR3 Track Geometry & Collision System
+
+**Branch:** `rebuild/hyperrealistic-foundation`  
+**Audit baseline:** `2e70866ff0b515fdaefc1bb75c9a8059e3dd93fd`  
+**Audit date:** 2026-12-01  
+**Status:** Stage 5 baseline audit and migration specification. The current circuit system is not yet a surveyed or physically complete track environment.
+
+## 1. Executive assessment
+
+The current project has one useful shared sampled-point array: `TrackSpec.sampledPoints`. It is generated once in `data/tracks.ts`, passed to the physics worker through `TrackSpec`, and consumed by both `TrackSpatialIndex` and `ProceduralTrack`. The HUD minimap also derives its path from these points. This is a sound starting point for a canonical geometry pipeline.
+
+That shared array is not yet a complete authoritative circuit model. It describes a sampled centreline with a width, tangent/frame, a few binary kerb flags and a coarse runoff label. Road mesh generation, tyre contact classification, barriers, pit lane, DRS, timing and map presentation add separate approximations around it. In particular, the rendered barrier does not have a corresponding physical collider, and the road cross-section is not represented as a first-class surface.
+
+**No circuit in the inspected catalogue can currently be classified as a verified geometric reproduction from repository evidence.** The 24 modern and 4 classic circuit entries are hand-authored straight/turn blueprints. Their `officialLengthM` values scale a generated plan-view path; they do not validate its corner locations, curvature, topology, width, elevation or local geometry. The catalogue name, venue theme, record display and length metadata must not be mistaken for surveyed track data.
+
+## 2. Existing track architecture (as audited)
+
+### Source catalogue and build
+
+- `data/tracksModern.ts`: 24 modern-circuit blueprints.
+- `data/tracksClassic.ts`: 4 historical-circuit blueprints.
+- `data/trackBuilder.ts`: `CompactCircuitBlueprint` and `compileCircuit` create a polyline from a sequence of `straight` and `turn` instructions.
+- `data/tracks.ts`: compiles all catalogue entries and precomputes `sampledPoints` at a nominal 3 m spacing; the skidpad uses a 5 m spacing.
+- `engine/types.ts`: `TrackSpec`, `TrackNode`, `TrackSamplePoint`, `DrsZoneDef` and a five-value `SurfaceType` are the current contracts.
+
+### Runtime and consumers
+
+- `engine/physics/trackSpatial.ts`: samples a closed Catmull–Rom curve, estimates arc length, creates a local frame and classifies the queried centreline offset as asphalt, kerb, grass, gravel or pit.
+- `engine/physics/vehicleDynamics.ts`: queries the centre of gravity and four wheel anchors through `TrackSpatialIndex`; uses the result for terrain height, tyre surface, DRS, track progress, off-track state and timing.
+- `engine/physics/physics.worker.ts`: owns the engine and advances it at `FIXED_DT = 1/240 s`; the worker receives the full `TrackSpec`.
+- `components/scene/ProceduralTrack.tsx`: generates the road ribbon, white edge lines, runoff apron, terrain skirt, kerb strips, barrier wall strips and racing-line strip from `sampledPoints`.
+- `components/hud/F1Hud.tsx`: derives a 2D outline from every fourth sampled point and fits it into a bounding box.
+- `components/menus/MainSelector.tsx`: builds a track silhouette from the track data rather than a separately surveyed map.
+- `components/SimulatorApp.tsx`: passes the selected `TrackSpec` to the worker and renderer.
+
+This is a shared-centreline arrangement, not yet the required single source of truth for every physical and visual track feature.
+
+## 3. Specific inconsistencies and risks
+
+### Geometry authoring
+
+1. Blueprints encode only straight length, turn length/angle, optional elevation delta, one banking value, a constant/default width, two kerb booleans and one runoff label.
+2. The path builder begins from a heading and integrates segments. It then linearly distributes the endpoint closure error across all control points. This forces endpoint position closure but does not enforce tangent/curvature continuity at the join.
+3. The compiler scales X/Z by a factor based on the approximate plan-view perimeter and `officialLengthM`. The Y/elevation values are not scaled with that factor. The resulting 3D arc length can therefore differ from the declared `TrackSpec.lengthMeters`.
+4. A minimum 18 m X/Z control-point spacing removes nearby points. This can delete intentional chicane, hairpin or transition detail.
+5. The sampling pass uses a fixed 24 subdivisions per control span and a uniform final sample spacing. It is neither curvature-adaptive nor based on survey accuracy.
+6. The current frame is reconstructed from the tangent crossed with world-up. It is not parallel transported and can become ill-conditioned for near-vertical tangents; abrupt orientation changes are possible in difficult geometry.
+7. Circuit metadata has no source URL, source licence, survey date, reconstruction method, layout revision or confidence field.
+
+### Spatial and physical queries
+
+1. The spatial query searches a fixed +/-35-sample hint window and may fall back to a full sample scan. This is deterministic but not a prebuilt spatial acceleration structure.
+2. The closest result is a nearest sample, not a projection onto the closest centreline segment. Lateral offset, elevation and progress therefore quantise to the sampling interval.
+3. Lateral position is represented as one scalar offset from the centreline. There is no explicit left/right boundary geometry, road cross-section or per-region polygon classification.
+4. Surface classification uses a single width threshold and the two runoff labels. `SurfaceType` currently supports only `asphalt`, `kerb`, `grass`, `gravel` and `pit`.
+5. Wetness is primarily handled in the tyre evaluator using compound/weather coefficients and a generic slick aquaplaning speed factor. The track surface itself has no water depth, drainage, retention, local wetness or material temperature data.
+6. Kerb detection is a 1.35 m lateral band gated by a boolean. Its 24 mm bump is a sinusoid of track distance, not a sampled kerb cross-section. The rendered kerb width/height is separately hardcoded in `ProceduralTrack`.
+7. The skidpad is a special-case query. Its source is a four-node, 200 m by 200 m rectangle with 400 m declared road width; the query returns a radial distance and fixed asphalt/ground height rather than using ordinary track geometry. It is a synthetic proving-ground mode, not a geometrically surveyed skidpad.
+
+### Barriers and collision
+
+1. `ProceduralTrack` renders a continuous wall strip at approximately half-road-width + 14.5 m, with a generic height. Its placement and type are not represented in `TrackSpec`.
+2. The inspected physics step contains a centre-of-gravity boundary correction at half-width + 13.5 m. It moves the car position back inside and reflects/scales horizontal velocity. It is not a rigid-body contact impulse and does not use a wall contact point, normal impulse, friction impulse, inertia or angular response.
+3. The visible barrier and the physical containment threshold are similar constants, not one shared collider definition. Vehicle wheels/body parts are not tested against obstacle geometry.
+4. No swept collision query was found in the inspected track collision path. High-speed tunnelling against physical barrier geometry is therefore not addressed by this path.
+
+### Pit, DRS, timing and maps
+
+1. Pit lane membership is inferred from a fractional window around the lap seam and a right-side lateral offset band. No separate pit-lane centreline, width, surface, pit boxes, entry/exit connectors or collision boundaries are defined.
+2. DRS zones and detection points are stored as fractions. Detection uses a tolerance window around the current fraction, which can trigger repeatedly or be missed depending on step size and direction; it is not a directed crossing event.
+3. Sectors are fractions of the current nearest sample. Sector timing is triggered when the current fraction falls beyond a threshold; no line segment crossing is interpolated.
+4. Start/finish completion uses a broad previous-progress/current-progress wrap condition (`>0.85` to `<0.15`) with a minimum elapsed-time guard. It does not test the configured start-line segment or crossing direction.
+5. The HUD map is a centreline outline, not the full road boundary/cross-section projection. It is derived from the same samples, but it cannot represent physical boundaries, kerbs, runoff, barriers, pit lane or DRS accurately.
+6. The current racing-line strip follows centreline samples with target-speed colours. It is not a constrained optimised racing line and its renderer has no collision-aware geometry validation.
+
+## 4. Geometry-confidence classification
+
+The following classification is based only on source material present in the audited branch. It does not assert that no external public reference exists; it records that no such provenance is currently attached to the repository geometry.
+
+| Circuit set | Entries | Repository geometry source | Confidence |
+|---|---:|---|---|
+| Modern catalogue | 24 | Hand-authored compact straight/turn blueprint, procedurally closed and plan-view scaled to declared length | **Provisional / low** |
+| Classic catalogue | 4 | Hand-authored compact straight/turn blueprint, procedurally closed and plan-view scaled to declared length | **Provisional / low** |
+| Skidpad | 1 test mode | Synthetic rectangular proving-ground definition and special-case query | **Synthetic test geometry** |
+
+No entry is presently **verified** or **surveyed** in the sense required by this stage. A declared official lap length is metadata, not geometry provenance. Existing DRS fractions, sector splits and lap record strings are likewise not evidence of surveyed coordinates.
+
+## 5. Canonical model target
+
+The canonical track source should describe the physical circuit, not renderer-specific mesh arrays. It should have stable, layout-scoped IDs and explicit units.
+
+### Source representation
+
+The source model should include:
+
+- Circuit identity, layout identity/revision, category, venue metadata, units and world/local coordinate convention.
+- Provenance records: source name, URL or dataset ID, licence/terms, date/version, transformation notes and confidence.
+- Centreline control points or surveyed 3D samples with explicit arc-length / coordinate semantics.
+- Variable-width cross-sections: left/right edge offsets, road crown, camber, banking and cross-section profile.
+- Surface regions with stable material IDs, polygons or longitudinal/lateral extents, local wetness/drainage and physical material properties.
+- Kerb segments with profile ID, inner/outer edge, width, height profile and material.
+- Runoff regions, track-limit lines, grass/gravel/sand/dirt/tarmac boundaries.
+- Barriers and obstacles as stable, typed collision features with a shared visual/collision transform.
+- Pit lane as its own centreline, connectors, pit boxes and speed-limit zones.
+- Start/finish and sector line segments, grid slots, DRS detection lines and zones.
+- Corner and racing-line metadata keyed to the same layout coordinate.
+
+### Derived runtime representation
+
+A deterministic preprocessing pass should compile immutable runtime data when a layout loads:
+
+1. Validate source IDs, units, finite values, closure and topology.
+2. Compute a high-accuracy arc-length lookup table.
+3. Resample with curvature/shape-error controls; preserve source-to-derived segment IDs.
+4. Construct a stable parallel-transport frame and apply bank/camber as a separate rotation.
+5. Generate full cross-section vertices and normals from the physical road profile.
+6. Derive exact left/right road edges, surface-region lookup, kerb meshes and boundary polylines from those cross-sections.
+7. Generate collision primitives/meshes from the same obstacle and barrier source features used for rendering.
+8. Build static spatial acceleration structures (segment grid/BVH) for centreline, surface, boundary and obstacle queries.
+9. Build the 2D map projection from the same geometry, preserving feature IDs and longitudinal coordinates.
+10. Expose read-only queries for `positionAtS`, `frameAtS`, `closestCentreline`, `surfaceAtContact`, `boundaryAt`, `obstaclesNear` and line-crossing events.
+
+The runtime object must carry source/layout revision identifiers so diagnostics can trace any rendered or physical feature back to its authoring data. Render LOD may simplify visual detail only; it must never change road contact, width, obstacle or timing data.
+
+## 6. Coordinate and sign conventions
+
+- World up is **+Y**.
+- Vehicle body axes are **+X left, +Y up, +Z forward**, per the existing physics type documentation.
+- Track longitudinal coordinate `s` increases in the forward circuit direction, in metres of 3D centreline arc length.
+- Track progress fraction is `s / totalLengthM` and is derived from the authoritative arc-length lookup.
+- Track lateral offset is positive to the track's right when looking in the forward direction; negative is left. This is the current `TrackSamplePoint.n*` convention.
+- Road surface normal points upward. Cross-section and normal vectors must be orthonormal within numeric tolerance.
+- All lengths are metres, angles radians internally (degrees only at data/import boundaries), time seconds, force newtons and impulse N·s.
+- Start/finish, sectors, pit connectors and DRS detection are directed geometric lines/zones in a specific layout, not loose world-space radii.
+
+The frame convention must be asserted in tests, especially because body +X is left while track lateral-positive is right.
+
+## 7. Migration strategy
+
+### Phase A — establish traceability and preserve compatibility
+
+- Keep all 24 modern entries, 4 classic entries and the skidpad mode loadable.
+- Add explicit geometry provenance/confidence metadata. Mark current compact blueprints as procedural reconstructions with low confidence.
+- Retain the current `TrackSpec` contract during the first migration step so existing UI and worker messages continue to work.
+- Stop treating `officialLengthM` as a substitute for source survey geometry; report compiled 3D length separately.
+
+### Phase B — canonical authoring and deterministic compiler
+
+- Introduce layout-scoped canonical source records for road cross-sections, surfaces, kerbs, boundaries, obstacles, pit lane, timing and DRS.
+- Keep source authoring immutable and compile separate runtime geometry.
+- Add closure, tangent-continuity, self-intersection, width, finite-value and surface-topology validation.
+- Support importers for permitted open/reference data; store licensing and provenance beside the data.
+- Retain old blueprints only as labelled migration input, not as surveyed geometry.
+
+### Phase C — shared physical/render runtime
+
+- Make the derived runtime geometry the only input to physics queries, road/kerb mesh creation, boundaries, collision geometry, map projection and lap/session systems.
+- Replace nearest-sample snapping with exact closest-segment projection and prebuilt acceleration structures.
+- Use the actual cross-section for wheel contact/elevation and kerb traversal.
+- Replace synthetic runoff/pit-lane membership with explicit regions and separate pit-lane geometry.
+- Replace centre-of-gravity containment with contact-point obstacle collision and rigid-body impulses, with swept tests for high speed.
+
+### Phase D — track systems
+
+- Use directed crossing tests against the same start/finish, sector and DRS detection line segments.
+- Interpolate crossing time and track coordinate between previous/current physics states.
+- Derive minimap and previews from left/right physical boundaries plus features from the same runtime geometry.
+- Keep racing-line data separate but constrain it to the same road boundaries and coordinate system.
+- Migrate the custom track builder to the canonical source schema with actionable validation errors.
+
+### Phase E — validation and catalogue migration
+
+- Build geometry, query, surface, collision, timing and integration tests before elevating circuit confidence.
+- Migrate and independently verify layouts one by one. A layout remains provisional until source data and topology are validated.
+- Run the existing physics/graphics/audio regression commands and browser tests on the actual app.
+- Record unverified features explicitly; do not silently fill missing survey data with generated precision.
+
+## 8. Required validation gates
+
+A circuit may not be marked verified until the repository contains provenance and tests for:
+
+- Centreline and 3D arc-length agreement with the declared source.
+- Layout topology, closure, tangent continuity and no unintended self-intersections.
+- Left/right boundaries, width profile, surface cross-section and kerb position/height consistency.
+- Physics contact points and render mesh correspondence.
+- Obstacle/visual-barrier transform correspondence and collision impulse tests.
+- Directed start/finish, sector and DRS line crossings.
+- Pit entry/exit connectivity and speed-limit zones.
+- Map projection correspondence to the physical road boundaries.
+- Repeated layout loading/disposal and stable worker performance.
+
+A provisional reconstruction may still be playable, but its label must remain visible in source metadata and documentation.
+
+## 9. Baseline status and limitations
+
+This document records a source inspection of the named branch. It does **not** claim that Stage 5 implementation is complete. No npm command, physics test, graphics test, audio test, production build, browser drive, or collision scenario was executed during this remote audit. The GitHub connector can inspect and commit repository text, but it does not provide a live local Next.js browser session or a physics runtime in this workflow.
+
+The next implementation increment should begin with a tested runtime geometry/query core, then wire its output into rendering, wheel contacts, collision, timing, pit/DRS and map systems. This baseline document intentionally records the architecture before those changes.
