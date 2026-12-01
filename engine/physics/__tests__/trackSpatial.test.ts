@@ -145,8 +145,20 @@ function runTrackSpatialTests(): void {
     })),
   };
   const bowTieValidation = validateCanonicalTrackLayout(bowTieLayout);
-  assert(!bowTieValidation.valid && bowTieValidation.errors.some((error) => error.includes('same-grade self-intersection')),
-    'same-grade crossing centreline segments fail canonical layout validation');
+  assert(bowTieValidation.valid && bowTieValidation.warnings.some((warning) => warning.includes('same-grade plan-view intersection')),
+    'provisional reconstructed control polygon intersections are surfaced as warnings');
+  const customBowTie = {
+    ...bowTieLayout,
+    provenance: {
+      ...bowTieLayout.provenance,
+      method: 'custom-user' as const,
+      confidence: 'provisional' as const,
+      sourceName: 'User-authored bow-tie regression fixture',
+    },
+  };
+  const customBowTieValidation = validateCanonicalTrackLayout(customBowTie);
+  assert(!customBowTieValidation.valid && customBowTieValidation.errors.some((error) => error.includes('same-grade plan-view intersection')),
+    'user-authored same-grade self-intersections fail canonical layout validation');
   const canonicalIndex = new TrackSpatialIndex(canonicalSpec);
   assert(canonicalIndex.samples.every((p) => p.roadSurfaceId === 'asphalt-default'),
     'runtime samples retain stable surface IDs from the canonical layout');
