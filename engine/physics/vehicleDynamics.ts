@@ -423,22 +423,27 @@ export class VehicleDynamicsEngine {
       ? this.track.spec.canonicalLayout.drsZones.map((zone) => ({
           zoneStartFrac: zone.zoneStartFraction,
           zoneEndFrac: zone.zoneEndFraction,
+          coversEntireLap: zone.coversEntireLap === true,
           direction: zone.direction,
         }))
       : this.track.spec.drsZones.map((zone) => ({
           zoneStartFrac: zone.zoneStartFrac,
-          zoneEndFrac: zone.zoneEndFrac,
+          zoneEndFrac: ((zone.zoneEndFrac % 1) + 1) % 1,
+          coversEntireLap: Math.abs(zone.zoneEndFrac - zone.zoneStartFrac) >= 1 - 1e-9,
+          zoneStartFrac: ((zone.zoneStartFrac % 1) + 1) % 1,
           direction: 'forward' as const,
         }));
     if (!cgQuery.inPitLane) {
       for (const dz of drsZoneEntries) {
-        const inZone = dz.direction === 'reverse'
-          ? dz.zoneStartFrac >= dz.zoneEndFrac
-            ? frac <= dz.zoneStartFrac && frac >= dz.zoneEndFrac
-            : frac <= dz.zoneStartFrac || frac >= dz.zoneEndFrac
-          : dz.zoneStartFrac <= dz.zoneEndFrac
-            ? frac >= dz.zoneStartFrac && frac <= dz.zoneEndFrac
-            : frac >= dz.zoneStartFrac || frac <= dz.zoneEndFrac;
+        const inZone = dz.coversEntireLap
+          ? true
+          : dz.direction === 'reverse'
+            ? dz.zoneStartFrac >= dz.zoneEndFrac
+              ? frac <= dz.zoneStartFrac && frac >= dz.zoneEndFrac
+              : frac <= dz.zoneStartFrac || frac >= dz.zoneEndFrac
+            : dz.zoneStartFrac <= dz.zoneEndFrac
+              ? frac >= dz.zoneStartFrac && frac <= dz.zoneEndFrac
+              : frac >= dz.zoneStartFrac || frac <= dz.zoneEndFrac;
         if (inZone) {
           inActiveAeroZone = true;
           if (this.sessionMode !== 'traffic' || this.drsDetectionPassed || wakeIntensity > 0.1) {
