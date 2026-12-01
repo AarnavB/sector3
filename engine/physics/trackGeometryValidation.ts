@@ -22,7 +22,7 @@ function validatePoint(
   prefix = 'centreline'
 ): void {
   const label = prefix + '[' + index + ']';
-  if (!point.id.trim()) errors.push(label + ': stable point id is required');
+  if (typeof point.id !== 'string' || !point.id.trim()) errors.push(label + ': stable point id is required');
   if (![point.x, point.y, point.z, point.leftWidthM, point.rightWidthM, point.bankingRad, point.camberRad]
     .every(finite)) {
     errors.push(label + ': coordinates, widths, banking and camber must be finite');
@@ -53,7 +53,17 @@ function validateSurfaceProperties(
   errors: string[]
 ): void {
   if (!properties) return;
-  for (const [key, value] of Object.entries(properties)) {
+  const propertyKeys: Array<keyof TrackSurfacePhysicalProperties> = [
+    'dryFrictionCoefficient',
+    'wetGripRatio',
+    'rollingResistanceCoefficient',
+    'roughnessRmsM',
+    'waterRetentionFactor',
+    'drainageCoefficient',
+    'thermalConductivityWmK',
+  ];
+  for (const key of propertyKeys) {
+    const value = properties[key];
     if (value === undefined) continue;
     if (!finite(value) || value < 0) {
       errors.push('surface "' + id + '": ' + key + ' must be finite and non-negative');
@@ -78,7 +88,7 @@ export function validateCanonicalTrackLayout(
 ): TrackGeometryValidationResult {
   const errors: string[] = [];
   if (layout.schemaVersion !== 1) errors.push('unsupported canonical layout schema version');
-  if (!layout.layoutId.trim()) errors.push('layout id is required');
+  if (typeof layout.layoutId !== 'string' || !layout.layoutId.trim()) errors.push('layout id is required');
   if (!Number.isInteger(layout.revision) || layout.revision < 1) {
     errors.push('layout revision must be a positive integer');
   }
@@ -86,14 +96,18 @@ export function validateCanonicalTrackLayout(
   if (layout.coordinateSystem !== 'right-handed-world-y-up') {
     errors.push('canonical layout coordinate system is not supported');
   }
-  if (!layout.provenance.sourceName.trim() || !layout.provenance.notes.trim()) {
+  if (
+    !layout.provenance ||
+    typeof layout.provenance.sourceName !== 'string' || !layout.provenance.sourceName.trim() ||
+    typeof layout.provenance.notes !== 'string' || !layout.provenance.notes.trim()
+  ) {
     errors.push('geometry provenance must include a source name and confidence notes');
   }
 
   const uniqueIds = (ids: string[], label: string): Set<string> => {
     const set = new Set<string>();
     for (const id of ids) {
-      if (!id.trim()) errors.push(label + ': empty stable id');
+      if (typeof id !== 'string' || !id.trim()) errors.push(label + ': empty stable id');
       if (set.has(id)) errors.push(label + ': duplicate id "' + id + '"');
       set.add(id);
     }
@@ -102,7 +116,7 @@ export function validateCanonicalTrackLayout(
 
   const surfaceIds = uniqueIds(layout.surfaceMaterials.map((surface) => surface.id), 'surface materials');
   for (const surface of layout.surfaceMaterials) {
-    if (!surface.notes.trim()) errors.push('surface "' + surface.id + '": notes are required');
+    if (typeof surface.notes !== 'string' || !surface.notes.trim()) errors.push('surface "' + surface.id + '": notes are required');
     if (surface.calibrationStatus === 'reference-calibrated' && !surface.physicalProperties) {
       errors.push('surface "' + surface.id + '": calibrated surface requires physical properties');
     }
@@ -130,7 +144,7 @@ export function validateCanonicalTrackLayout(
 
   uniqueIds(layout.boundaries.map((boundary) => boundary.id), 'boundaries');
   for (const boundary of layout.boundaries) {
-    if (!boundary.notes.trim()) errors.push('boundary "' + boundary.id + '": notes are required');
+    if (typeof boundary.notes !== 'string' || !boundary.notes.trim()) errors.push('boundary "' + boundary.id + '": notes are required');
   }
 
   uniqueIds(layout.obstacles.map((obstacle) => obstacle.id), 'obstacles');
@@ -193,7 +207,10 @@ export function validateCanonicalTrackLayout(
     ) {
       errors.push('pit lane widths and speed limit must be finite and positive');
     }
-    if (!layout.pitLane.entryConnectorId.trim() || !layout.pitLane.exitConnectorId.trim()) {
+    if (
+      typeof layout.pitLane.entryConnectorId !== 'string' || !layout.pitLane.entryConnectorId.trim() ||
+      typeof layout.pitLane.exitConnectorId !== 'string' || !layout.pitLane.exitConnectorId.trim()
+    ) {
       errors.push('pit lane entry and exit connector ids are required');
     }
     uniqueIds(layout.pitLane.centreline.map((point) => point.id), 'pit lane centreline');
