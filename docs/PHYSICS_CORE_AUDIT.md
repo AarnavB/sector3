@@ -331,3 +331,19 @@ Outstanding items include surveyed circuit geometry and licensing provenance; co
 - Calibrated surface material friction caps and rolling-resistance coefficients can now feed the Pacejka evaluator. Only `reference-calibrated` material definitions are applied; current provisional catalogue surfaces remain unvalidated and have no such coefficients. Low and zero friction caps are respected.
 - Canonical obstacle segments can be indexed, collision-tested as oriented boxes against a chassis proxy, resolved through rigid-body impulses and rendered from the same source endpoints/dimensions. This is not full vehicle collision geometry or continuous collision detection.
 - New pit-lane and surface regression assertions were added. **No tests were executed** in this workflow. The current Vercel result is a deployment build-rate-limit failure, not a successful deployment or a confirmed TypeScript failure. Local typecheck/build/browser verification remain outstanding.
+
+
+---
+
+## Stage 5 map and direction-aware session integration
+
+**Updated:** 2026-12-01
+
+- HUD and circuit-selection map bounds now include canonical pit-lane coordinates and display the pit-lane path separately from the main circuit.
+- HUD minimap now renders the player's and traffic cars' actual quaternion-derived heading vectors, not just their positions.
+- Pit-limiter text reads the selected track/layout speed limit.
+- Reverse and bidirectional directed line-crossing cases were added to the track spatial regression suite. DRS line crossings honour the detection-line direction field; reverse DRS zones are rendered in the corresponding direction on the HUD map.
+- DRS eligibility is cleared while on the canonical pit lane. Lap/sector/start-finish and DRS events are suppressed on that separate pit surface.
+- The separate pit route remains provisional infrastructure: there are no actual authored entry/exit connector curves, pit boxes or continuous pit/main track progress mapping in the current catalogue.
+
+No build, test suite or browser scenario has been executed by this GitHub-only workflow. The Vercel status remains subject to the build-rate-limit failure described below.
