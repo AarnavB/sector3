@@ -5,6 +5,9 @@ export interface AeroRideHeightMapSample {
   rearDownforceAreaM2: number;
 }
 
+// Map definitions are vehicle configuration and are expected to be immutable after startup.
+const mapValidationCache = new WeakMap<AeroRideHeightMap, boolean>();
+
 function isStrictlyIncreasingFinite(axis: number[]): boolean {
   if (axis.length < 2 || axis.some((value) => !Number.isFinite(value))) return false;
   for (let i = 1; i < axis.length; i++) {
@@ -15,15 +18,19 @@ function isStrictlyIncreasingFinite(axis: number[]): boolean {
 
 /** Validates a map once at configuration boundaries, not on every physics operation. */
 export function validateAeroRideHeightMap(map: AeroRideHeightMap): boolean {
+  const cached = mapValidationCache.get(map);
+  if (cached !== undefined) return cached;
   const frontCount = map.frontRideHeightMm.length;
   const rearCount = map.rearRideHeightMm.length;
-  if (!isStrictlyIncreasingFinite(map.frontRideHeightMm) || !isStrictlyIncreasingFinite(map.rearRideHeightMm)) {
-    return false;
-  }
+  const validAxes =
+    isStrictlyIncreasingFinite(map.frontRideHeightMm) &&
+    isStrictlyIncreasingFinite(map.rearRideHeightMm);
   const validGrid = (grid: number[][]): boolean =>
     grid.length === frontCount &&
     grid.every((row) => row.length === rearCount && row.every((value) => Number.isFinite(value) && value >= 0));
-  return validGrid(map.frontDownforceAreaM2) && validGrid(map.rearDownforceAreaM2);
+  const valid = validAxes && validGrid(map.frontDownforceAreaM2) && validGrid(map.rearDownforceAreaM2);
+  mapValidationCache.set(map, valid);
+  return valid;
 }
 
 function interval(axis: number[], value: number): [number, number, number] {
