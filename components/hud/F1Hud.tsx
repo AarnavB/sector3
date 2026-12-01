@@ -104,14 +104,25 @@ export const F1Hud: React.FC<F1HudProps> = ({
       pad + ((x - minX) / span) * size,
       pad + ((z - minZ) / span) * size,
     ];
-    const d = pts
-      .filter((_, i) => i % 4 === 0)
+    const mapSamples = pts.filter((_, i) => i % 4 === 0);
+    const centerPath = mapSamples
       .map((p, idx) => {
         const [sx, sy] = toSvg(p.x, p.z);
         return `${idx === 0 ? 'M' : 'L'}${sx.toFixed(1)},${sy.toFixed(1)}`;
       })
       .join(' ') + ' Z';
-    return { d, toSvg };
+    const leftEdge = mapSamples.map((p) =>
+      toSvg(p.x - p.nx * p.width * 0.5, p.z - p.nz * p.width * 0.5)
+    );
+    const rightEdge = mapSamples.map((p) =>
+      toSvg(p.x + p.nx * p.width * 0.5, p.z + p.nz * p.width * 0.5)
+    ).reverse();
+    const roadOutline = [...leftEdge, ...rightEdge]
+      .map(([sx, sy], idx) =>
+        `${idx === 0 ? 'M' : 'L'}${sx.toFixed(1)},${sy.toFixed(1)}`
+      )
+      .join(' ') + ' Z';
+    return { d: centerPath, roadOutline, toSvg };
   }, [trackSpec]);
 
   const rpmFrac = snapshot
@@ -271,10 +282,18 @@ export const F1Hud: React.FC<F1HudProps> = ({
               <div className="rounded-xl border border-white/10 bg-f1-dark/80 p-2 backdrop-blur-md">
                 <svg width="120" height="120" className="overflow-visible">
                   <path
+                    d={minimapPath.roadOutline}
+                    fill="rgba(255,255,255,0.08)"
+                    stroke="rgba(255,255,255,0.42)"
+                    strokeWidth="1.2"
+                    strokeLinejoin="round"
+                  />
+                  <path
                     d={minimapPath.d}
                     fill="none"
-                    stroke="rgba(255,255,255,0.28)"
-                    strokeWidth="3.5"
+                    stroke="rgba(255,255,255,0.55)"
+                    strokeWidth="0.8"
+                    strokeDasharray="1.5 2"
                   />
                   {snapshot.trafficCars.map((tc) => {
                     const [sx, sy] = minimapPath.toSvg(tc.pos[0], tc.pos[2]);
