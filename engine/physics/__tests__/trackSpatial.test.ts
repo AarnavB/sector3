@@ -207,7 +207,7 @@ function runTrackSpatialTests(): void {
         },
         {
           id: 'test-pit-1', x: 520, y: 0, z: 500,
-          leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0,
+          leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0.08,
           roadSurfaceId: 'asphalt-default',
           runoffLeftSurfaceId: 'grass-default',
           runoffRightSurfaceId: 'grass-default',
