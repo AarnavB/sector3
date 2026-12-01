@@ -609,10 +609,11 @@ export class VehicleDynamicsEngine {
       const wz = this.z + offsetWorld.z;
       const wy = this.y + offsetWorld.y;
       const query = this.track.query(wx, wz, this.trackSampleHint, wy);
+      const contactSurfacePoint = query.surfacePoint ?? query.point;
       const surfaceNormal = normalize({
-        x: query.point.ux,
-        y: query.point.uy,
-        z: query.point.uz,
+        x: contactSurfacePoint.ux,
+        y: contactSurfacePoint.uy,
+        z: contactSurfacePoint.uz,
       });
       cornerNormalsWorld[i] =
         dot(surfaceNormal, surfaceNormal) > 0.5
