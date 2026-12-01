@@ -388,11 +388,35 @@ export const F1Hud: React.FC<F1HudProps> = ({
                   />
                   {snapshot.trafficCars.map((tc) => {
                     const [sx, sy] = minimapPath.toSvg(tc.pos[0], tc.pos[2]);
-                    return <circle key={tc.id} cx={sx} cy={sy} r="3.5" fill={tc.color} />;
+                    const [qx, qy, qz, qw] = tc.quat;
+                    const forwardX = 2 * (qx * qz + qw * qy);
+                    const forwardZ = 1 - 2 * (qx * qx + qy * qy);
+                    const [fx, fy] = minimapPath.toSvg(
+                      tc.pos[0] + forwardX * 7,
+                      tc.pos[2] + forwardZ * 7
+                    );
+                    return (
+                      <g key={tc.id}>
+                        <line x1={sx} y1={sy} x2={fx} y2={fy} stroke={tc.color} strokeWidth="1.5" strokeLinecap="round" />
+                        <circle cx={sx} cy={sy} r="3.2" fill={tc.color} />
+                      </g>
+                    );
                   })}
                   {(() => {
                     const [px, py] = minimapPath.toSvg(snapshot.pos[0], snapshot.pos[2]);
-                    return <circle cx={px} cy={py} r="4.8" fill="#E10600" stroke="#fff" strokeWidth="1.5" />;
+                    const [qx, qy, qz, qw] = snapshot.quat;
+                    const forwardX = 2 * (qx * qz + qw * qy);
+                    const forwardZ = 1 - 2 * (qx * qx + qy * qy);
+                    const [fx, fy] = minimapPath.toSvg(
+                      snapshot.pos[0] + forwardX * 12,
+                      snapshot.pos[2] + forwardZ * 12
+                    );
+                    return (
+                      <g>
+                        <line x1={px} y1={py} x2={fx} y2={fy} stroke="#E10600" strokeWidth="2" strokeLinecap="round" />
+                        <circle cx={px} cy={py} r="4.8" fill="#E10600" stroke="#fff" strokeWidth="1.5" />
+                      </g>
+                    );
                   })()}
                 </svg>
               </div>
