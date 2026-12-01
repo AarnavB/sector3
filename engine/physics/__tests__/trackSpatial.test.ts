@@ -126,6 +126,51 @@ function runTrackSpatialTests(): void {
   assert(canonicalRoadQuery.surfaceMaterial?.calibrationStatus === 'unvalidated',
     'uncalibrated surface coefficients are explicitly identified, not applied as verified data');
 
+  const pitLaneLayout = {
+    ...canonicalSpec.canonicalLayout!,
+    pitLane: {
+      id: 'test-pit-lane',
+      centreline: [
+        {
+          id: 'test-pit-0', x: 500, y: 0, z: 500,
+          leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0,
+          roadSurfaceId: 'asphalt-default',
+          runoffLeftSurfaceId: 'grass-default',
+          runoffRightSurfaceId: 'grass-default',
+        },
+        {
+          id: 'test-pit-1', x: 520, y: 0, z: 500,
+          leftWidthM: 5, rightWidthM: 5, bankingRad: 0, camberRad: 0,
+          roadSurfaceId: 'asphalt-default',
+          runoffLeftSurfaceId: 'grass-default',
+          runoffRightSurfaceId: 'grass-default',
+        },
+      ],
+      leftWidthM: 5,
+      rightWidthM: 5,
+      entryConnectorId: 'test-pit-entry',
+      exitConnectorId: 'test-pit-exit',
+      pitBoxIds: [],
+      speedLimitKph: 80,
+    },
+  };
+  const pitValidation = validateCanonicalTrackLayout(pitLaneLayout);
+  assert(pitValidation.valid, 'authored pit-lane source passes canonical validation');
+  const pitSpec: TrackSpec = { ...canonicalSpec, canonicalLayout: pitLaneLayout };
+  const pitIndex = new TrackSpatialIndex(pitSpec);
+  const pitQuery = pitIndex.query(510, 500);
+  assert(pitQuery.inPitLane && !pitQuery.offTrack,
+    'canonical pit-lane geometry classifies its own road independently of main-track lateral offsets');
+  near(pitQuery.pitLaneDistanceAlongM ?? -1, 10, 1e-6,
+    'pit lane exposes an independent longitudinal coordinate');
+  near(pitQuery.groundY, 0.02, 1e-6,
+    'pit-lane contact height matches its rendered 20 mm lift');
+  assert(pitQuery.surfaceMaterialId === 'asphalt-default',
+    'pit-lane contact resolves the authored pit road surface material');
+  const outsidePit = pitIndex.query(700, 700);
+  assert(!outsidePit.inPitLane && outsidePit.pitLaneDistanceAlongM === undefined,
+    'positions outside the pit-lane spatial index do not inherit pit-lane state');
+
   // Left/right widths are not forced back into a symmetric road strip.
   const asymmetricSamples = index.samples.map((point) => ({
     ...point,
