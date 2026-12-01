@@ -1,4 +1,4 @@
-import { TrackSpec } from '../../types';
+import { TrackSamplePoint, TrackSpec } from '../../types';
 import { TrackSpatialIndex } from '../trackSpatial';
 
 function assert(condition: boolean, message: string): void {
@@ -61,6 +61,26 @@ function runTrackSpatialTests(): void {
     const frameDot = p.nx * next.nx + p.ny * next.ny + p.nz * next.nz;
     assert(frameDot > -0.25, 'parallel-transport frame must not flip between adjacent samples');
   }
+
+  // Two separate pieces of centreline occupy the same X/Z coordinate at
+  // different elevations. Supplying world Y must select the physically nearer
+  // branch rather than whichever segment happened to be inserted first.
+  const crossingSamples: TrackSamplePoint[] = [
+    { s: 0, frac: 0, x: -10, y: 0, z: 0, tx: 1, ty: 0, tz: 0, nx: 0, ny: 0, nz: 1, ux: 0, uy: 1, uz: 0, width: 12, bankingRad: 0, curvature: 0, kerbLeft: false, kerbRight: false, runoffLeft: 'grass', runoffRight: 'grass', targetSpeedMps: 40 },
+    { s: 20, frac: 0.142857, x: 10, y: 0, z: 0, tx: 1, ty: 0, tz: 0, nx: 0, ny: 0, nz: 1, ux: 0, uy: 1, uz: 0, width: 12, bankingRad: 0, curvature: 0, kerbLeft: false, kerbRight: false, runoffLeft: 'grass', runoffRight: 'grass', targetSpeedMps: 40 },
+    { s: 40, frac: 0.285714, x: 10, y: 0, z: 20, tx: 0, ty: 0, tz: 1, nx: -1, ny: 0, nz: 0, ux: 0, uy: 1, uz: 0, width: 12, bankingRad: 0, curvature: 0, kerbLeft: false, kerbRight: false, runoffLeft: 'grass', runoffRight: 'grass', targetSpeedMps: 40 },
+    { s: 60, frac: 0.428571, x: 10, y: 20, z: 0, tx: -1, ty: 0, tz: 0, nx: 0, ny: 0, nz: -1, ux: 0, uy: 1, uz: 0, width: 12, bankingRad: 0, curvature: 0, kerbLeft: false, kerbRight: false, runoffLeft: 'grass', runoffRight: 'grass', targetSpeedMps: 40 },
+    { s: 80, frac: 0.571429, x: -10, y: 20, z: 0, tx: -1, ty: 0, tz: 0, nx: 0, ny: 0, nz: -1, ux: 0, uy: 1, uz: 0, width: 12, bankingRad: 0, curvature: 0, kerbLeft: false, kerbRight: false, runoffLeft: 'grass', runoffRight: 'grass', targetSpeedMps: 40 },
+    { s: 100, frac: 0.714286, x: -10, y: 20, z: -20, tx: 0, ty: 0, tz: -1, nx: 1, ny: 0, nz: 0, ux: 0, uy: 1, uz: 0, width: 12, bankingRad: 0, curvature: 0, kerbLeft: false, kerbRight: false, runoffLeft: 'grass', runoffRight: 'grass', targetSpeedMps: 40 },
+    { s: 120, frac: 0.857143, x: -10, y: 0, z: -20, tx: 0, ty: 0, tz: -1, nx: 1, ny: 0, nz: 0, ux: 0, uy: 1, uz: 0, width: 12, bankingRad: 0, curvature: 0, kerbLeft: false, kerbRight: false, runoffLeft: 'grass', runoffRight: 'grass', targetSpeedMps: 40 },
+  ];
+  const crossingIndex = new TrackSpatialIndex({ ...trackSpec, sampledPoints: crossingSamples });
+  const lowerBranch = crossingIndex.query(0, 0, undefined, 0);
+  const upperBranch = crossingIndex.query(0, 0, undefined, 20);
+  near(lowerBranch.point.y, 0, 1e-6, '3D query selects the lower overpass branch');
+  near(upperBranch.point.y, 20, 1e-6, '3D query selects the upper overpass branch');
+  assert(lowerBranch.segmentIndex !== upperBranch.segmentIndex,
+    'world elevation disambiguates coincident X/Z track branches');
 
   const sampleIndex = Math.floor(index.samples.length * 0.17);
   const sample = index.samples[sampleIndex];
