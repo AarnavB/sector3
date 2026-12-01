@@ -41,6 +41,20 @@ function runPacejkaSurfaceTests(): void {
   assert(Math.hypot(capped.fx, capped.fy) <= 0.68 * 4200 + 1e-6,
     'calibrated surface mu caps the resultant combined-slip force');
 
+  const lowGrip = evaluatePacejkaTire({
+    ...baseInput(),
+    surfaceFrictionCoefficient: 0.01,
+  });
+  near(lowGrip.effectiveMu, 0.01, 1e-9,
+    'very low calibrated material friction is not raised by a legacy minimum mu floor');
+
+  const zeroGrip = evaluatePacejkaTire({
+    ...baseInput(),
+    surfaceFrictionCoefficient: 0,
+  });
+  near(zeroGrip.effectiveMu, 0, 0,
+    'zero-friction calibrated material cannot generate tyre force');
+
   const wetMaterial = evaluatePacejkaTire({
     ...baseInput(),
     weather: 'wet',
