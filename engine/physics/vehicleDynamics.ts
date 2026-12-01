@@ -405,7 +405,6 @@ export class VehicleDynamicsEngine {
         wakeDragReduction = combine(wakeDragReduction, wakeSample.dragReduction);
       }
     }
-    const dirtyAirFactor = wakeIntensity;
     const slipstreamFactor = wakeDragReduction;
 
     // DRS / Active Aero availability & toggles
