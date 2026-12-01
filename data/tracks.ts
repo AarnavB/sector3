@@ -1,9 +1,8 @@
 import { TrackSpec } from '../engine/types';
 import { buildSampledTrack } from '../engine/physics/trackSpatial';
-import { compileCircuit } from './trackBuilder';
+import { compileCircuit, createCanonicalTrackLayout } from './trackBuilder';
 import { MODERN_CIRCUIT_BLUEPRINTS } from './tracksModern';
 import { CLASSIC_CIRCUIT_BLUEPRINTS } from './tracksClassic';
-import { createCanonicalTrackLayout } from './trackBuilder';
 
 const SKIDPAD_SPEC: TrackSpec = {
   id: 'skidpad',
