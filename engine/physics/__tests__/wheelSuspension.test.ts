@@ -82,7 +82,8 @@ function runWheelSuspensionTests(): void {
   for (let i = 0; i < 24000; i++) {
     const roadInput = 0.012 * Math.sin(i * 0.017);
     const suspension = evaluateCornerSuspension({
-      compressionM: roadInput - longRun.displacementM, compressionVelMps: 0,
+      // A raised road moves the chassis down relative to the road plane.
+      compressionM: roadInput + longRun.displacementM, compressionVelMps: 0,
       oppositeCompressionM: -roadInput, isFront: true,
       staticRideHeightMm: setup.frontRideHeightMm, setup,
     }, staticSuspensionLoad);

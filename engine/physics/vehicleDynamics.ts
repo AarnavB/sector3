@@ -725,11 +725,11 @@ export class VehicleDynamicsEngine {
         scale(cornerNormalsWorld[i], suspensionForces[i]),
         { x: lx, y: 0, z: lz }
       );
-      const contactOffsetBody: Vector3 = {
-        x: lx,
-        y: -ch.cgHeightM + this.wheelVertical[i].displacementM,
-        z: lz,
-      };
+      // Exact sampled road contact position, transformed into the current body frame.
+      const contactOffsetBody = inverseRotateVector(
+        bodyToWorld,
+        subtract(cornerContactPositions[i], this.rigidBody.positionWorld)
+      );
       const contactVelocityBody = add(
         bodyVelocity,
         cross(angularVelocityBody, contactOffsetBody)
@@ -1084,7 +1084,8 @@ export class VehicleDynamicsEngine {
       trafficOutput,
       suspVel,
       cornerContactPositions,
-      cornerNormalsWorld
+      cornerNormalsWorld,
+      cornerContacts
     );
 
     return this.lastSnapshot;
@@ -1141,7 +1142,8 @@ export class VehicleDynamicsEngine {
     contactNormalsWorld: [Vector3, Vector3, Vector3, Vector3] = [
       { x: 0, y: 1, z: 0 }, { x: 0, y: 1, z: 0 },
       { x: 0, y: 1, z: 0 }, { x: 0, y: 1, z: 0 },
-    ]
+    ],
+    contactStates: [boolean, boolean, boolean, boolean] = [true, true, true, true]
   ): void {
     // Snapshot attitude is copied from the integrated authoritative quaternion.
     const orientation = this.rigidBody.orientationBodyToWorld;
@@ -1203,7 +1205,7 @@ export class VehicleDynamicsEngine {
         pressurePsi: this.tirePressure[i],
         wearPct: this.tireWear[i],
         surface: surfaces[i],
-        contact: loads[i] > 0,
+        contact: contactStates[i],
         rideHeightMm: rideHeightsMm[i],
         suspensionCompressionM: suspComp[i],
         suspensionVelocityMps: suspensionVelocitiesMps[i],
