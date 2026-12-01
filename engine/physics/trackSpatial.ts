@@ -437,6 +437,8 @@ export interface TrackQueryResult {
   kerbBumpHeightM: number;
   pitLaneDistanceAlongM?: number;
   pitLaneLateralOffsetM?: number;
+  /** Contact frame for independent surfaces such as a separate canonical pit lane. */
+  surfacePoint?: TrackSamplePoint;
 }
 
 function normalise3(x: number, y: number, z: number): [number, number, number] {
@@ -535,6 +537,7 @@ interface PitLaneQueryResult {
   surfaceMaterialId: string;
   surfaceMaterial: TrackSurfaceDefinition | null;
   surface: SurfaceType;
+  surfacePoint: TrackSamplePoint;
 }
 
 export class TrackSpatialIndex {
@@ -643,6 +646,9 @@ export class TrackSpatialIndex {
       py: number;
       pz: number;
       right: [number, number, number];
+      up: [number, number, number];
+      tangent: [number, number, number];
+      bankingRad: number;
       lateral: number;
     } | null = null;
 
@@ -688,12 +694,20 @@ export class TrackSpatialIndex {
         right[1] * cb + up[1] * sb,
         right[2] * cb + up[2] * sb,
       ];
+      const bankedUp: [number, number, number] = [
+        up[0] * cb - (rightRaw[0] / (rightLength || 1)) * sb,
+        up[1] * cb - (rightRaw[1] / (rightLength || 1)) * sb,
+        up[2] * cb - (rightRaw[2] / (rightLength || 1)) * sb,
+      ];
       const lateral =
         (x - px) * right[0] +
         (worldY === undefined ? 0 : (worldY - py) * right[1]) +
         (z - pz) * right[2];
       bestDistanceSq = distanceSq;
-      best = { segment, t, px, py, pz, right, lateral };
+      best = {
+        segment, t, px, py, pz, right, up: bankedUp,
+        tangent: [tx, ty, tz], bankingRad, lateral
+      };
     }
 
     if (!best) return null;
@@ -705,13 +719,45 @@ export class TrackSpatialIndex {
       ? best.segment.a.roadSurfaceId
       : best.segment.b.roadSurfaceId;
     const material = this.surfaceMaterialsById.get(surfaceId) ?? null;
+    const distanceAlongM = best.segment.sStartM + best.segment.lengthM * best.t;
+    const xAt = best.px;
+    const yAt = best.py;
+    const zAt = best.pz;
+    const point: TrackSamplePoint = {
+      s: distanceAlongM,
+      frac: 0,
+      x: xAt,
+      y: yAt,
+      z: zAt,
+      tx: best.tangent[0],
+      ty: best.tangent[1],
+      tz: best.tangent[2],
+      nx: best.right[0],
+      ny: best.right[1],
+      nz: best.right[2],
+      ux: best.up[0],
+      uy: best.up[1],
+      uz: best.up[2],
+      width: leftWidthM + rightWidthM,
+      leftWidthM,
+      rightWidthM,
+      roadSurfaceId: surfaceId,
+      bankingRad: best.bankingRad,
+      curvature: 0,
+      kerbLeft: false,
+      kerbRight: false,
+      runoffLeft: 'grass',
+      runoffRight: 'grass',
+      targetSpeedMps: 0,
+    };
     return {
-      distanceAlongM: best.segment.sStartM + best.segment.lengthM * best.t,
+      distanceAlongM,
       lateralOffsetM: best.lateral,
       groundY: best.py + best.lateral * best.right[1] + 0.02,
       surfaceMaterialId: surfaceId,
       surfaceMaterial: material,
       surface: material?.type ?? 'pit',
+      surfacePoint: point,
     };
   }
 
@@ -1030,6 +1076,7 @@ export class TrackSpatialIndex {
       null;
     let pitLaneDistanceAlongM: number | undefined;
     let pitLaneLateralOffsetM: number | undefined;
+    let surfacePoint: TrackSamplePoint | undefined;
 
     const canonicalPitLane = this.queryCanonicalPitLane(x, z, worldY);
     if (canonicalPitLane) {
@@ -1041,6 +1088,7 @@ export class TrackSpatialIndex {
       inPitLane = true;
       pitLaneDistanceAlongM = canonicalPitLane.distanceAlongM;
       pitLaneLateralOffsetM = canonicalPitLane.lateralOffsetM;
+      surfacePoint = canonicalPitLane.surfacePoint;
     }
 
     return {
@@ -1058,6 +1106,7 @@ export class TrackSpatialIndex {
       kerbBumpHeightM,
       pitLaneDistanceAlongM,
       pitLaneLateralOffsetM,
+      surfacePoint,
     };
   }
 
