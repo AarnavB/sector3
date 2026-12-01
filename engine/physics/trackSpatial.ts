@@ -237,7 +237,7 @@ export function buildSampledTrack(spec: TrackSpec, stepMeters = 2.5): TrackSampl
       const right = rotateAroundAxis(
         unbankedRights[i],
         tangents[i],
-        -closureTwist * fraction
+        closureTwist * fraction
       );
       const tangent = tangents[i];
       const up = cross3(right, tangent);
