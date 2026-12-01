@@ -1,6 +1,7 @@
 import { TrackSamplePoint, TrackSpec } from '../../types';
 import { createCanonicalTrackLayout } from '../../../data/trackBuilder';
 import { TrackSpatialIndex } from '../trackSpatial';
+import { validateCanonicalTrackLayout } from '../trackGeometryValidation';
 
 function assert(condition: boolean, message: string): void {
   if (!condition) throw new Error('ASSERTION FAILED: ' + message);
@@ -101,6 +102,17 @@ function runTrackSpatialTests(): void {
     },
   };
   canonicalSpec.canonicalLayout = createCanonicalTrackLayout(canonicalSpec);
+  const validCanonical = validateCanonicalTrackLayout(canonicalSpec.canonicalLayout);
+  assert(validCanonical.valid, 'generated canonical source passes structural validation');
+  const invalidCanonical = {
+    ...canonicalSpec.canonicalLayout,
+    centreline: canonicalSpec.canonicalLayout.centreline.map((point, index) =>
+      index === 0 ? { ...point, leftWidthM: -1 } : point
+    ),
+  };
+  const invalidValidation = validateCanonicalTrackLayout(invalidCanonical);
+  assert(!invalidValidation.valid && invalidValidation.errors.some((error) => error.includes('widths must be positive')),
+    'malformed road widths fail canonical source validation with an actionable message');
   const canonicalIndex = new TrackSpatialIndex(canonicalSpec);
   assert(canonicalIndex.samples.every((p) => p.roadSurfaceId === 'asphalt-default'),
     'runtime samples retain stable surface IDs from the canonical layout');
