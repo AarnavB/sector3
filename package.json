@@ -8,10 +8,11 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test:physics": "tsx engine/physics/__tests__/trackSpatial.test.ts && tsx engine/physics/__tests__/trackCollision.test.ts && tsx engine/physics/__tests__/rigidBody.test.ts && tsx engine/physics/__tests__/wheelSuspension.test.ts && tsx engine/physics/__tests__/verifyPhysics.ts && npm run test:aero",
+    "test:physics": "npm run test:track && tsx engine/physics/__tests__/rigidBody.test.ts && tsx engine/physics/__tests__/wheelSuspension.test.ts && tsx engine/physics/__tests__/verifyPhysics.ts && npm run test:aero",
     "test:graphics": "tsx engine/graphics/__tests__/snapshotInterpolation.test.ts",
     "test:audio": "tsx engine/audio/__tests__/audioModel.test.ts",
-    "test:aero": "tsx engine/physics/__tests__/aerodynamics.test.ts"
+    "test:aero": "tsx engine/physics/__tests__/aerodynamics.test.ts",
+    "test:track": "tsx engine/physics/__tests__/trackSpatial.test.ts && tsx engine/physics/__tests__/trackCollision.test.ts"
   },
   "dependencies": {
     "next": "^16.4.6",
